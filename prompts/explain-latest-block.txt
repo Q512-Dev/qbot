@@ -1,0 +1,2 @@
+# Chat workflow, no file: explains the newest block and your node's view of it. Use: /prompt explain-latest-block
+Look up my node status and the latest block (block_info with hash "tip"), then explain in plain English: the block height and hash, its size in bytes and what that size suggests about how many transactions it holds (a block with only the mining reward is about 225 bytes), whether my node is synced and how many peers it has, and what a new user should check next. Keep it under 150 words.

@@ -1,0 +1,12 @@
+# Makes a Q512 dashboard page like tools/Q512.html. Use: /prompt build-q512-dashboard
+# then save it with: /save my-dashboard.html   (opens at http://127.0.0.1:51280/tools/my-dashboard.html)
+Write one complete HTML file, a dark-themed "Q512 dashboard", with inline CSS and JavaScript and no external libraries or fonts.
+The JavaScript must make exactly these four separate fetch calls (relative URLs). Each returns JSON {"ok": true, "result": {...}} or {"ok": false, "error": "message"}, and each field below exists only in its own call's result:
+1. fetch("/api/node_status"): result.height, result.synced (true/false), result.behind, result.connections, result.syncstatus, result.version, result.commit, result.bestblockhash.
+2. fetch("/api/mining_status"): result.difficulty_bits (number), result.mining_ready (true/false), result.mempool_transactions, result.network_hashrate_estimate.display (text like "125.00 kH/s").
+3. fetch("/api/peer_list"): result.count and result.peers, a list of objects with addr, inbound, height.
+4. fetch("/api/wallet_balance"): result.address, result.spendable, result.immature_or_locked, result.unconfirmed (texts like "12.50000000 Q512"). If ok is false here, hide the wallet section and show the error text instead.
+Show cards for: height, sync state (green "synced", amber "behind N", red "no peers" when connections is 0), peers, estimated network hashrate, difficulty bits in hex (difficulty_bits.toString(16)), mining ready, node version with commit, and the best block hash linked to https://explorer.q512.dev/block/HASH.html.
+Then a wallet section (spendable, maturing, unconfirmed, and the address linked to https://explorer.q512.dev/addr/ADDRESS.html) and a peers table.
+Wrap each fetch in its own try/catch; only a failed node_status call shows a red "Can't reach your node" banner. Refresh every 15 seconds and show the time of the last update.
+Use textContent (not innerHTML) for values from the API; make each link with document.createElement("a"), setting its href and its textContent. Reply with only the HTML in one ```html code block.

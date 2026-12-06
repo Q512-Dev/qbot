@@ -1,0 +1,8 @@
+# Makes a "my mining earnings" page from your wallet's unspent outputs. Use: /prompt build-mining-earnings
+# then: /save mining-earnings.html   (needs [wallet] address or path in qbot.toml)
+Write one complete HTML file, a dark-themed "My Q512 mining earnings" page, with inline CSS and JavaScript and no external libraries.
+It reads data with fetch("/api/wallet_unspent?limit=1000"), which returns JSON {"ok": true, "result": {...}} or {"ok": false, "error": "message"}.
+result has address (text), height (current block height, number), count (number), and outputs: a list of objects with height (block it was mined in, number), value (number of base units; 1 Q512 = 100000000 base units), coinbase (true for mined rewards), spendable (true/false), confirmations (number).
+Use only outputs where coinbase is true. Show summary cards: blocks found, total mined in Q512 (value / 100000000 with 8 decimals), spendable now, still maturing (not spendable), and blocks found in the last 720 blocks (about one day: output height greater than result.height minus 720).
+Then a table of the 50 most recent mined outputs with block height, amount in Q512, confirmations and status ("spendable" or "maturing"), with each height linked to https://explorer.q512.dev/blocks/HEIGHT.html.
+If ok is false, show the error text in a red box; keep that box hidden (display: none) when there is no error. Refresh every 60 seconds. Use textContent for API values. Reply with only the HTML in one ```html code block.

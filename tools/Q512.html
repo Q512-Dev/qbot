@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q512 dashboard - QBot</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a2129; --line:#2a333d; --text:#e6e9ec; --muted:#8b96a3;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --link:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; padding:18px 22px;
+           border-bottom:1px solid var(--line); }
+  h1 { font-size:20px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  header .right { margin-left:auto; color:var(--muted); font-size:13px; }
+  main { padding:18px 22px; max-width:1100px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-size:22px; margin-top:4px; word-break:break-all; }
+  .v.small { font-size:14px; font-family:ui-monospace, Consolas, monospace; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  h2 { font-size:15px; margin:22px 0 10px; color:var(--muted); font-weight:600; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line);
+          border-radius:10px; overflow:hidden; font-size:14px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  .banner { display:none; margin-bottom:14px; padding:10px 14px; border-radius:8px;
+            background:#3d1d1d; border:1px solid var(--bad); }
+  .hint { color:var(--muted); font-size:13px; }
+  footer { padding:14px 22px 30px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Q512 dashboard</h1>
+  <span class="sub">your local node, read-only, via QBot</span>
+  <span class="right">updated <span id="updated">-</span> &middot;
+    <a href="https://explorer.q512.dev/" target="_blank" rel="noopener">explorer.q512.dev</a></span>
+</header>
+<main>
+  <div id="banner" class="banner"></div>
+
+  <div class="grid">
+    <div class="card"><div class="k">Height</div><div class="v" id="height">-</div></div>
+    <div class="card"><div class="k">Sync</div><div class="v" id="sync">-</div>
+      <div class="hint" id="syncdetail"></div></div>
+    <div class="card"><div class="k">Peers</div><div class="v" id="peers">-</div></div>
+    <div class="card"><div class="k">Est. network hashrate</div><div class="v" id="hashrate">-</div>
+      <div class="hint">from current difficulty, 2-minute target</div></div>
+    <div class="card"><div class="k">Difficulty bits</div><div class="v small" id="bits">-</div></div>
+    <div class="card"><div class="k">Mining</div><div class="v" id="mining">-</div>
+      <div class="hint" id="mempool"></div></div>
+    <div class="card"><div class="k">Node version</div><div class="v small" id="version">-</div></div>
+    <div class="card"><div class="k">Best block</div><div class="v small" id="best">-</div></div>
+  </div>
+
+  <h2>Wallet</h2>
+  <div class="grid" id="walletgrid">
+    <div class="card"><div class="k">Spendable</div><div class="v" id="spendable">-</div></div>
+    <div class="card"><div class="k">Still maturing</div><div class="v" id="immature">-</div>
+      <div class="hint">mined coins unlock after 100 blocks</div></div>
+    <div class="card"><div class="k">Unconfirmed</div><div class="v" id="unconfirmed">-</div></div>
+    <div class="card"><div class="k">Address</div><div class="v small" id="address">-</div></div>
+  </div>
+  <p class="hint" id="wallethint"></p>
+
+  <h2>Peers</h2>
+  <table><thead><tr><th>Address</th><th>Direction</th><th>Height</th></tr></thead>
+    <tbody id="peerrows"><tr><td colspan="3" class="hint">-</td></tr></tbody></table>
+
+  <h2>Links</h2>
+  <p><a href="https://explorer.q512.dev/" target="_blank" rel="noopener">Block explorer</a> &middot;
+     <a href="https://explorer.q512.dev/network.html" target="_blank" rel="noopener">Network page</a> &middot;
+     <a href="https://q512.dev/" target="_blank" rel="noopener">q512.dev</a> &middot;
+     <a href="/tools/">Other QBot tools</a> &middot; <a href="/api/tools">API</a></p>
+</main>
+<footer>Data comes from your own q512d through QBot's read-only API on 127.0.0.1. Refreshes every 15 seconds.</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const EXPLORER = "https://explorer.q512.dev";
+
+async function api(name) {
+  const r = await fetch("/api/" + name, { cache: "no-store" });
+  const data = await r.json();
+  if (!data.ok) throw new Error(data.error || "request failed");
+  return data.result;
+}
+
+function set(id, text, cls) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = el.className.replace(/\b(ok|warn|bad)\b/g, "").trim();
+  if (cls) el.classList.add(cls);
+}
+
+function link(id, href, text) {
+  const el = $(id);
+  el.textContent = "";
+  const a = document.createElement("a");
+  a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = text;
+  el.appendChild(a);
+}
+
+function showError(msg) {
+  const b = $("banner");
+  if (msg) { b.textContent = msg; b.style.display = "block"; }
+  else { b.style.display = "none"; }
+}
+
+async function refresh() {
+  try {
+    const [st, mi, pe] = await Promise.all([api("node_status"), api("mining_status"), api("peer_list")]);
+    showError("");
+    set("height", String(st.height));
+    if (st.synced) set("sync", "synced", "ok");
+    else if (st.connections === 0) set("sync", "no peers", "bad");
+    else set("sync", "behind " + (st.behind || 0), "warn");
+    $("syncdetail").textContent = st.syncstatus || "";
+    set("peers", String(st.connections), st.connections > 0 ? "ok" : "bad");
+    set("hashrate", mi.network_hashrate_estimate ? mi.network_hashrate_estimate.display : "n/a");
+    set("bits", "0x" + Number(mi.difficulty_bits).toString(16));
+    set("mining", mi.mining_ready ? "ready" : "not ready", mi.mining_ready ? "ok" : "warn");
+    $("mempool").textContent = mi.mempool_transactions + " tx in mempool";
+    set("version", (st.version || "?") + " (" + (st.commit || "?") + ")");
+    link("best", EXPLORER + "/block/" + st.bestblockhash + ".html",
+         st.bestblockhash.slice(0, 16) + "\u2026");
+    const rows = $("peerrows");
+    rows.textContent = "";
+    if (!pe.peers.length) {
+      rows.innerHTML = '<tr><td colspan="3" class="hint">no peers connected</td></tr>';
+    }
+    for (const p of pe.peers) {
+      const tr = document.createElement("tr");
+      for (const v of [p.addr, p.inbound ? "inbound" : "outbound", p.height]) {
+        const td = document.createElement("td"); td.textContent = String(v); tr.appendChild(td);
+      }
+      rows.appendChild(tr);
+    }
+  } catch (e) {
+    showError("Can't reach your node: " + e.message);
+  }
+  try {
+    const w = await api("wallet_balance");
+    $("walletgrid").style.display = "";
+    set("spendable", w.spendable);
+    set("immature", w.immature_or_locked);
+    set("unconfirmed", w.unconfirmed);
+    link("address", EXPLORER + "/addr/" + w.address + ".html", w.address);
+    $("wallethint").textContent = w.unspent_outputs + " unspent outputs at height " + w.height + ".";
+  } catch (e) {
+    $("walletgrid").style.display = "none";
+    $("wallethint").textContent = "Wallet: " + e.message;
+  }
+  $("updated").textContent = new Date().toLocaleTimeString();
+}
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

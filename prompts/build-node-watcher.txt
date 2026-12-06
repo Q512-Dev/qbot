@@ -1,0 +1,9 @@
+# Makes a node watcher page that alerts when your node falls behind. Use: /prompt build-node-watcher
+# then: /save node-watcher.html
+Write one complete HTML file, a dark-themed "Q512 node watcher" page, with inline CSS and JavaScript and no external libraries.
+Every 10 seconds it calls fetch("/api/node_status"), which returns JSON {"ok": true, "result": {...}} or {"ok": false, "error": "message"}.
+result has height (number), synced (true/false), behind (number of blocks), connections (number), syncstatus (text).
+Show a big status box: green "OK" when synced is true and connections is more than 0; red "ALERT" with the reason when the request fails, when connections is 0, when behind is more than 2, or when height has not changed for 10 minutes.
+When the state changes from OK to ALERT, play a short beep with the Web Audio API and show a browser notification if the user allowed notifications (add a button "Enable notifications" that calls Notification.requestPermission()).
+Below, show the current height, peers, blocks behind, sync status, the time of the last new block seen, and a log of the last 20 state changes with times.
+In each refresh, update the numbers on the page first and only then handle alerts; wrap the beep and the notification in their own try/catch so a blocked sound or notification never stops the page. Use textContent for API values. Reply with only the HTML in one ```html code block.
