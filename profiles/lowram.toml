@@ -1,0 +1,27 @@
+# Profile for machines under about 8 GB of RAM.
+# The 1.5B model is smaller and faster than the default 7B Q4, and writes
+# weaker pages. Node commands and the dashboard still work either way.
+#
+# Use it without replacing your wallet settings:
+#   QBot --profile lowram
+#   QBot.exe --profile lowram
+# Or copy this [model] block into your qbot.toml.
+#
+# Download the model once (about 1.1 GB), then restart QBot:
+#   QBot --get-model lowram
+#   get-model.bat lowram
+#   ./get-model.sh lowram
+#
+# File:  qwen2.5-1.5b-instruct-q4_k_m.gguf
+# Size:  1,117,320,736 bytes
+# SHA-256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+# Source: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
+#         revision 91cad51170dc346986eccefdc2dd33a9da36ead9
+# License: Apache-2.0 (Qwen2.5-1.5B-Instruct, Qwen team, Alibaba Cloud)
+
+[model]
+mode = "auto"
+path = "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+ctx = 4096
+min_ram_gb = 3.0
+gpu_layers = 0

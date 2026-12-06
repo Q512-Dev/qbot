@@ -1,0 +1,27 @@
+# Profile for machines with about 16 GB of RAM or more.
+# Same 7B coder model as the default, at Q8_0 (less compressed, sharper code).
+# It is slower and uses more memory than the default Q4_K_M file.
+#
+# Use it without replacing your wallet settings:
+#   QBot --profile bigbox
+#   QBot.exe --profile bigbox
+# Or copy this [model] block into your qbot.toml.
+#
+# Download the model once (about 8.1 GB), then restart QBot:
+#   QBot --get-model bigbox
+#   get-model.bat bigbox
+#   ./get-model.sh bigbox
+#
+# File:  qwen2.5-coder-7b-instruct-q8_0.gguf
+# Size:  8,098,525,184 bytes
+# SHA-256: b36a4e1c3ddf2ba6fd5501b926128e5fc6430881caaff07e9629bd18f06f685f
+# Source: https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF
+#         revision 13fb94bfda8c8cf22497dc57b78f391a9acb426a
+# License: Apache-2.0 (Qwen2.5-Coder-7B-Instruct, Qwen team, Alibaba Cloud)
+
+[model]
+mode = "auto"
+path = "models/qwen2.5-coder-7b-instruct-q8_0.gguf"
+ctx = 8192
+min_ram_gb = 14.0
+gpu_layers = 0

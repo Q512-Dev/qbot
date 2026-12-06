@@ -129,10 +129,60 @@ class ToolServer:
 
             def _index(self) -> None:
                 pages = sorted(p.name for p in server.tools_dir.glob("*.html"))
-                items = "".join('<li><a href="/tools/%s">%s</a></li>' % (htmlmod.escape(p, quote=True), htmlmod.escape(p)) for p in pages)
-                html = ("<!doctype html><meta charset=utf-8><title>QBot tools</title>"
-                        "<body style='font-family:sans-serif'><h1>QBot tools</h1><ul>%s</ul>"
-                        "<p>API: <a href='/api/tools'>/api/tools</a></p>" % items)
+                cards = []
+                for name in pages:
+                    href = "/tools/" + htmlmod.escape(name, quote=True)
+                    label = htmlmod.escape(name)
+                    sub = "dashboard" if name.lower() == "q512.html" else "HTML tool"
+                    cards.append(
+                        '<a class="card" href="%s"><div class="k">%s</div>'
+                        '<div class="v">%s</div></a>' % (href, sub, label))
+                if not cards:
+                    grid = ('<p class="hint">No HTML tools in the tools/ folder yet. '
+                            "Ask QBot to make one and save it with /save.</p>")
+                else:
+                    grid = '<div class="grid">%s</div>' % "".join(cards)
+                html = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QBot tools</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a2129; --line:#2a333d; --text:#e6e9ec;
+          --muted:#8b96a3; --link:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px;
+           padding:18px 22px; border-bottom:1px solid var(--line); }
+  h1 { font-size:20px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  main { padding:18px 22px; max-width:1100px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px; }
+  a.card { display:block; background:var(--card); border:1px solid var(--line);
+           border-radius:10px; padding:12px 14px; color:var(--text); text-decoration:none; }
+  a.card:hover { border-color:var(--link); }
+  .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-size:18px; margin-top:4px; word-break:break-all; }
+  .hint { color:var(--muted); font-size:13px; margin-top:22px; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  footer { padding:14px 22px 30px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QBot tools</h1>
+  <span class="sub">pages in this QBot folder, served only on this computer</span>
+</header>
+<main>
+  %s
+  <p class="hint"><a href="/tools/Q512.html">Q512 dashboard</a> &middot;
+     <a href="/api/tools">API list</a></p>
+</main>
+<footer>These pages talk to your node through QBot's read-only API on 127.0.0.1.</footer>
+</body>
+</html>""" % grid
                 self._send(200, html.encode(), "text/html; charset=utf-8")
 
         return Handler

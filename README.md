@@ -52,18 +52,24 @@ Take it apart and build on it.
    waits for questions in its window.
 
 To see your balance, QBot needs to know your address. If `../Q512/my.q5w`
-exists, it reads the public part of that file by itself. Otherwise, open
-`QBot/qbot.toml` and set:
+exists, or your Q512 folder is a `q512-win64-...` (or `q512-linux64-...`)
+directory next to QBot — including the usual nested zip layout, and also
+one folder up when QBot was left inside its own zip folder — it reads the
+public part of `my.q5w` by itself. Otherwise, open `QBot/qbot.toml` and set
+your address, or the wallet path, each on its own line. Use forward slashes
+(or single quotes if you want backslashes):
 
 ```toml
 [wallet]
 address = "q51..."      # your receive address
+# or:
+path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
 ```
 
 It never asks for, and never needs, your wallet password.
 
 ```text
-QBot 0.1.0 - a local AI for your Q512 node.
+QBot 0.1.1 - a local AI for your Q512 node.
 Model: qwen2.5-coder-7b-instruct-q4_k_m.gguf (7 CPU threads, 8192-token context), offline.
 Dashboard and HTML tools: http://127.0.0.1:51280/tools/Q512.html
 Read-only: it can check your node and wallet but cannot send coins or see passwords.
@@ -87,11 +93,13 @@ this folder. To move or remove QBot, move or delete the folder.
 |---|---|
 | `QBot.exe` / `QBot` | the program (chat window + local web server) |
 | `qbot.toml` | settings, with comments; every line is optional |
+| `profiles/` | ready configs: `lowram.toml`, `bigbox.toml`, `gpu.toml` |
 | `models/` | GGUF model files. `get-model` saves here. |
 | `tools/` | HTML tools, served at `http://127.0.0.1:51280/tools/` (`Q512.html` is the dashboard) |
 | `prompts/` | starter prompts (see below) |
+| `community/` | how to share a tool you built, plus one example |
 | `logs/qbot.log` | start-up messages and web requests (never your chat) |
-| `get-model.bat`, `get-model.sh`, `get-model.ps1` | download and verify the default model |
+| `get-model.bat`, `get-model.sh`, `get-model.ps1` | download and verify a model (`lowram` / `bigbox` optional) |
 | `_internal/` | Python, llama.cpp and PyBot. Leave it alone. |
 
 ### Commands
@@ -109,8 +117,10 @@ this folder. To move or remove QBot, move or delete the folder.
 | `continue` | carry on with a reply that was cut off |
 
 One-shot and piped use: `QBot -p "is my node synced?"`, or
-`echo "/status" | QBot`. Use `QBot --check` to see what it detected, and
-`QBot --serve` to run only the dashboard server.
+`echo "/status" | QBot`. Use `QBot --check` to see what it detected,
+`QBot --serve` to run only the dashboard server, and
+`QBot --profile lowram` (or `bigbox`, or `gpu`) to overlay a ready config
+on top of your `qbot.toml` without losing the wallet path you already set.
 
 ---
 
@@ -251,6 +261,65 @@ Some honest notes:
 
 ---
 
+
+## Ready profiles
+
+`profiles/` holds three ready configs that only set `[model]`. They are meant
+to be overlaid on the `qbot.toml` you already edited, so your wallet path
+stays put.
+
+| File | For | Model |
+|---|---|---|
+| `profiles/lowram.toml` | under about 8 GB of RAM | `qwen2.5-1.5b-instruct-q4_k_m.gguf` (1.1 GB, Q4_K_M) |
+| `profiles/bigbox.toml` | about 16 GB or more | `qwen2.5-coder-7b-instruct-q8_0.gguf` (8.1 GB, Q8_0) |
+| `profiles/gpu.toml` | a GPU build of llama-cpp-python (not the shipped CPU builds) | whatever model you already have; sets `gpu_layers = -1` |
+
+Use one like this:
+
+```text
+QBot --profile lowram
+QBot.exe --profile bigbox
+```
+
+`--profile NAME` reads `profiles/NAME.toml` (or a path you pass) on top of
+`qbot.toml`. `--config FILE` is the settings file itself, if you want to
+point at a whole file instead of the default `qbot.toml`.
+
+You can also copy the `[model]` block from a profile into `qbot.toml`. Do
+not copy the whole profile over `qbot.toml` if you have already set a wallet
+path there.
+
+Download the matching model once, then start QBot again:
+
+```text
+QBot --get-model lowram
+get-model.bat lowram
+./get-model.sh bigbox
+```
+
+`--get-model` with no name still gets the default 7B Q4_K_M file. The
+SHA-256 values in the profiles and in `get-model` were taken from the official
+Hugging Face LFS pointers:
+
+| File | Size (bytes) | SHA-256 | Pinned revision |
+|---|---|---|---|
+| `qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1,117,320,736 | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` | [91cad511](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9) |
+| `qwen2.5-coder-7b-instruct-q8_0.gguf` | 8,098,525,184 | `b36a4e1c3ddf2ba6fd5501b926128e5fc6430881caaff07e9629bd18f06f685f` | [13fb94bf](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/tree/13fb94bfda8c8cf22497dc57b78f391a9acb426a) (same as the default 7B Q4) |
+
+The 1.5B file is Qwen2.5-1.5B-Instruct (Apache-2.0), not the coder model.
+It is smaller and faster, and it writes weaker pages.
+
+## Sharing a tool you built
+
+If you make a page with QBot and want to share it, the `community/` folder
+has the layout and the rules: one folder per tool, the HTML file, the prompt
+that built it, and a short README with your handle, the model, and the Q512
+version you tested. Pages must use the read-only `/api/` only, with no
+external scripts or trackers, and no wallet or key handling. See
+`community/README.md` and `CONTRIBUTING.md`.
+
+---
+
 ## Safety
 
 - **Read-only.** The AI, the dashboard and the API can use only the read
@@ -301,7 +370,7 @@ Settings come from `qbot.toml` in the QBot folder (or `--config FILE`, or
 | `[node] timeout` | `10` | RPC timeout in seconds |
 | `[node] allow_remote` | `false` | allow a non-loopback node host (unsafe) |
 | `[wallet] address` | `""` | your `q51...` address (enough for balances) |
-| `[wallet] path` | `""` | wallet file (public part only); empty = `../Q512/my.q5w` if present |
+| `[wallet] path` | `""` | wallet file (public part only); empty = auto-detect `my.q5w` (see Quick start) |
 | `[wallet] network` | `"mainnet"` | address prefix: mainnet `q5`, testnet `tq5`, regtest `rq5` |
 | `[tools] enabled` | `true` | false = chat only, no node or wallet access |
 | `[tools] readonly` | `true` | the only supported value in this version |
@@ -310,9 +379,9 @@ Settings come from `qbot.toml` in the QBot folder (or `--config FILE`, or
 | `[web] open_browser` | `true` | open the dashboard at start-up |
 | `[web] start_page` | `"tools/Q512.html"` | page to open |
 
-Flags: `-p TEXT`, `-c FILE`, `--model FILE`, `--rules-only`, `--threads N`,
-`--ctx N`, `--gpu-layers N`, `--rpc-port PORT`, `--wallet FILE`,
-`--web-port PORT`, `--no-web`, `--no-browser`, `--serve`, `--get-model`,
+Flags: `-p TEXT`, `-c FILE`, `--profile NAME`, `--model FILE`, `--rules-only`,
+`--threads N`, `--ctx N`, `--gpu-layers N`, `--rpc-port PORT`, `--wallet FILE`,
+`--web-port PORT`, `--no-web`, `--no-browser`, `--serve`, `--get-model [NAME]`,
 `--check`, `-v`, `--version`.
 
 ---

@@ -73,7 +73,10 @@ class WebServerTests(unittest.TestCase):
 
     def test_index_lists_pages(self):
         code, body, _ = get(self.srv.port, "/tools/")
+        self.assertEqual(code, 200)
         self.assertIn(b"page.html", body)
+        self.assertIn(b"--bg:#0f1419", body)
+        self.assertIn(b"QBot tools", body)
 
     def test_binds_loopback_only(self):
         self.assertEqual(self.srv.httpd.server_address[0], "127.0.0.1")

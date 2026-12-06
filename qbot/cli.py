@@ -13,6 +13,7 @@ from .agent import Session
 from .engine import LocalModel, ModelError
 from .fallback import RuleBot
 from .paths import app_dir, logs_dir, models_dir, prompts_dir, tools_dir
+from .textfmt import StreamMarkdown, strip_markdown
 from .savefile import save
 from .tools import build_registry
 
@@ -57,6 +58,16 @@ def setup_file_log() -> None:
     log_file.propagate = False
 
 
+def maybe_pause(code: int) -> int:
+    """On Windows, wait for Enter after a fatal error so a double-clicked window stays open."""
+    if code and sys.platform == "win32" and sys.stdin.isatty():
+        try:
+            input("Press Enter to close this window.")
+        except (EOFError, KeyboardInterrupt):
+            print()
+    return code
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(
         prog=APP_NAME,
@@ -65,6 +76,9 @@ def parse_args(argv):
         epilog="Settings come from qbot.toml in the QBot folder; flags override it.")
     p.add_argument("-p", "--prompt", metavar="TEXT", help="answer one message and exit")
     p.add_argument("-c", "--config", metavar="FILE", help="settings file to use")
+    p.add_argument("--profile", metavar="NAME",
+                   help="overlay profiles/NAME.toml (or a .toml path) on top of qbot.toml; "
+                        "wallet and node settings in qbot.toml are kept")
     p.add_argument("--model", metavar="GGUF", help="model file (overrides [model] path)")
     p.add_argument("--rules-only", action="store_true",
                    help="skip the model; use rule-based PyBot (node commands still work)")
@@ -80,8 +94,9 @@ def parse_args(argv):
     p.add_argument("--no-browser", action="store_true", help="don't open the dashboard")
     p.add_argument("--serve", action="store_true",
                    help="only run the HTML tool server (no model, no chat)")
-    p.add_argument("--get-model", action="store_true",
-                   help="download and verify the default model into models/, then exit")
+    p.add_argument("--get-model", nargs="?", const="default", metavar="NAME",
+                   help="download and verify a model into models/, then exit "
+                        "(default, lowram, or bigbox)")
     p.add_argument("--check", action="store_true",
                    help="print hardware, model and node checks, then exit")
     p.add_argument("-v", "--verbose", action="store_true", help="show where each reply came from")
@@ -183,17 +198,35 @@ def banner(model, startup_msg: str, web_url: str | None) -> None:
 
 
 def main(argv=None) -> int:
+    try:
+        return maybe_pause(_main(argv))
+    except SystemExit as exc:
+        code = 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
+        if code:
+            return maybe_pause(code)
+        raise
+    except Exception as exc:  # noqa: BLE001 - last resort so the window stays open
+        log("QBot failed to start: %s" % exc)
+        return maybe_pause(1)
+
+
+def _main(argv=None) -> int:
     args = parse_args(argv)
     setup_file_log()
     try:
         settings = config.load(args.config)
+        if args.profile:
+            config.apply_profile(settings, args.profile)
         apply_flags(settings, args)
     except config.ConfigError as exc:
         log("Config error: %s" % exc)
         return 2
     if args.get_model:
         try:
-            models.download_default(models_dir())
+            models.download_default(models_dir(), models.lookup_model(args.get_model))
+        except ValueError as exc:
+            log("%s" % exc)
+            return 2
         except (OSError, RuntimeError) as exc:
             log("Download failed: %s" % exc)
             return 1
@@ -267,12 +300,36 @@ def main(argv=None) -> int:
 
 def one_turn(session: Session, text: str, verbose: bool, stream: bool) -> int:
     t0 = time.perf_counter()
-    emit = (lambda s: (sys.stdout.write(s), sys.stdout.flush())) if stream else None
-    reply = session.ask(text, emit)
-    if not reply.streamed:
-        print(reply.text, flush=True)
+    status = {"shown": False}
+    md = StreamMarkdown(lambda s: (sys.stdout.write(s), sys.stdout.flush())) if stream else None
+
+    def emit(piece: str) -> None:
+        if status["shown"]:
+            sys.stdout.write("\r" + "qbot: ")
+            sys.stdout.flush()
+            status["shown"] = False
+        md.feed(piece)
+
+    def on_hold() -> None:
+        if stream and not status["shown"] and not (md and md.buf):
+            sys.stdout.write("checking node...")
+            sys.stdout.flush()
+            status["shown"] = True
+
+    reply = session.ask(text, emit if stream else None, on_hold=on_hold if stream else None)
+    if stream:
+        if status["shown"]:
+            sys.stdout.write("\r" + "qbot: ")
+            sys.stdout.flush()
+            status["shown"] = False
+        if md:
+            md.finish()
+        if not reply.streamed:
+            print(strip_markdown(reply.text), flush=True)
+        else:
+            print(flush=True)
     else:
-        print(flush=True)
+        print(strip_markdown(reply.text), flush=True)
     if reply.cut_off:
         log(CUT_OFF_NOTE)
     if reply.note:

@@ -134,27 +134,46 @@ def _leading_calls(text: str, known: set[str]) -> list[tuple[str, dict]]:
 class StreamFilter:
     """Pass streamed text through, but swallow anything from ``<tool_call>`` on."""
 
-    def __init__(self, emit: Callable[[str], None] | None):
+    def __init__(self, emit: Callable[[str], None] | None,
+                 on_hold: Callable[[], None] | None = None):
         self.emit = emit
+        self.on_hold = on_hold
         self.held = ""
         self.blocked = False
         self.decided = False
         self.emitted = ""
+        self._held_signaled = False
+
+    def _signal_hold(self) -> None:
+        if self.on_hold and not self._held_signaled:
+            self._held_signaled = True
+            self.on_hold()
 
     def feed(self, piece: str) -> None:
-        if self.blocked or self.emit is None:
+        if self.blocked:
+            return
+        if self.emit is None:
+            # Don't buffer into self.held (finish() would try to emit it).
+            peek = getattr(self, "_peek", "") + piece
+            self._peek = peek[-64:]
+            head = self._peek.lstrip()
+            if head[:1] in "{`" or head.startswith("<tool"):
+                self._signal_hold()
             return
         text = self.held + piece
         if not self.emitted:
             head = text.lstrip()
             if not head or (head[0] in "{`" and not self.decided):
                 self.held = text  # might be a bare JSON tool call; decide at the end
+                if head[:1] in "{`" or head.startswith("<tool"):
+                    self._signal_hold()
                 return
             self.decided = True
         idx = text.find(TOOL_TAG)
         if idx >= 0:
             self._out(text[:idx].rstrip())
             self.held, self.blocked = "", True
+            self._signal_hold()
             return
         keep = 0
         for n in range(min(len(TOOL_TAG) - 1, len(text)), 0, -1):
@@ -256,32 +275,33 @@ class Session:
         return system + hist + turn, limit
 
     # -- turns -------------------------------------------------------------
-    def ask(self, text: str, emit: Callable[[str], None] | None = None) -> Reply:
-        reply = self._ask(text, emit)
+    def ask(self, text: str, emit: Callable[[str], None] | None = None,
+            on_hold: Callable[[], None] | None = None) -> Reply:
+        reply = self._ask(text, emit, on_hold)
         if text.strip().lower() in ("continue", "/continue") and self.last_reply:
             self.last_reply += "\n" + reply.text
         else:
             self.last_reply = reply.text
         return reply
 
-    def _ask(self, text: str, emit) -> Reply:
+    def _ask(self, text: str, emit, on_hold=None) -> Reply:
         if text.strip().lower() in ("continue", "/continue"):
             text = CONTINUE_PROMPT
         if self.model is not None:
             try:
-                return self._model_turn(text, emit)
+                return self._model_turn(text, emit, on_hold)
             except Exception as exc:  # noqa: BLE001 - any model failure -> rules
                 reply = self._rules_turn(text)
                 reply.note = "model failed (%s); answered by rule-based PyBot" % exc
                 return reply
         return self._rules_turn(text)
 
-    def _model_turn(self, text: str, emit) -> Reply:
+    def _model_turn(self, text: str, emit, on_hold=None) -> Reply:
         turn = [{"role": "user", "content": text}]
         streamed = False
         for _round in range(MAX_TOOL_ROUNDS + 1):
             messages, limit = self._messages(turn)
-            filt = StreamFilter(emit)
+            filt = StreamFilter(emit, on_hold=on_hold)
             out, finish = self.model.complete(messages, limit, self.temperature, self.timeout,
                                               on_text=filt.feed)
             calls = parse_tool_calls(out, set(self.registry.names()))

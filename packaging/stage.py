@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ["README.md", "LICENSE", "NOTICE", "qbot.toml",
-         "get-model.sh", "get-model.ps1", "get-model.bat"]
+FILES = ["README.md", "LICENSE", "NOTICE", "CHANGELOG.md", "CONTRIBUTING.md",
+         "qbot.toml", "get-model.sh", "get-model.ps1", "get-model.bat"]
 MODEL_FILES = ["README.md", "LICENSE-Qwen2.5-Coder", "SHA256SUMS"]
 
 
@@ -32,13 +32,21 @@ def main():
         shutil.copy2(ROOT / f, src / f)
     # Only the shipped pages and prompts, never pages a developer generated locally.
     shipped = {"tools": ["Q512.html"],
-               "prompts": sorted(p.name for p in (ROOT / "prompts").glob("*.txt"))}
+               "prompts": sorted(p.name for p in (ROOT / "prompts").glob("*.txt")),
+               "profiles": sorted(p.name for p in (ROOT / "profiles").glob("*.toml"))}
     for folder, names in shipped.items():
         if (src / folder).exists():
             shutil.rmtree(src / folder)
         (src / folder).mkdir()
         for n in names:
             shutil.copy2(ROOT / folder / n, src / folder / n)
+    # Community docs and the starter example, if present.
+    comm = ROOT / "community"
+    if comm.is_dir():
+        dest = src / "community"
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(comm, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     # Fresh logs/ and models/ folders: no local logs, and never a model file.
     for folder in ("logs", "models"):
         if (src / folder).exists():

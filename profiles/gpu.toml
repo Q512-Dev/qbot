@@ -1,0 +1,15 @@
+# Profile for a GPU build of llama-cpp-python. The shipped QBot.exe / QBot
+# builds are CPU-only; this is for running QBot from source after you install
+# a CUDA, Vulkan or Metal build (see the README).
+#
+# Use it without replacing your wallet settings:
+#   python -m qbot --profile gpu
+# Or copy this [model] block into your qbot.toml.
+#
+# gpu_layers = -1 offloads every layer. If the model does not fit in video
+# memory, use a number such as 20 instead. If this llama-cpp-python has no
+# GPU support, or loading on the GPU fails, QBot says so and uses the CPU.
+# You can combine this with a model path from lowram.toml or bigbox.toml.
+
+[model]
+gpu_layers = -1

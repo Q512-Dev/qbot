@@ -34,3 +34,11 @@ sha256sum -c SHA256SUMS
 Qwen2.5-Coder was made by the Qwen team at Alibaba Cloud. Q512 is not
 affiliated with or endorsed by them. If you drop in another model, you are
 responsible for following that model's license.
+
+## Other ready models
+
+`profiles/lowram.toml` and `profiles/bigbox.toml` name two more official
+Qwen GGUF files. SHA-256 values and download commands are in those profiles
+and in the main README. Get one with `QBot --get-model lowram` or
+`--get-model bigbox` (or the same name passed to `get-model.sh` /
+`get-model.bat`).

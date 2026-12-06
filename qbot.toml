@@ -43,7 +43,14 @@ allow_remote = false
 # Your address (q51...) is enough for balances and the dashboard.
 address = ""
 # Or your wallet file. Only the public part is read; no password is ever asked for.
-# Empty = ../Q512/my.q5w if it exists.
+# Each key stays on its own line. Empty path: QBot looks for my.q5w in ../Q512/,
+# in a sibling ../q512-win64-*/ folder (and the same with q512-linux64-*), or one
+# level deeper (the usual Windows zip layout:
+# ../q512-win64-<id>/q512-win64-<id>/my.q5w).
+# Paths may use forward slashes, or single quotes if you prefer backslashes:
+#   path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
+#   path = 'C:\Users\Owner\Downloads\q512-win64-9d14d23\q512-win64-9d14d23\my.q5w'
+# Double-quoted backslashes are invalid TOML and will be rewritten when possible.
 path = ""
 network = "mainnet"
 

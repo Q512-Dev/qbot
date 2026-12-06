@@ -47,5 +47,9 @@ def logs_dir() -> Path:
     return app_dir() / "logs"
 
 
+def profiles_dir() -> Path:
+    return app_dir() / "profiles"
+
+
 def default_config_path() -> Path:
     return app_dir() / "qbot.toml"

@@ -166,3 +166,119 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PathAndErrorTests(unittest.TestCase):
+    def write(self, text):
+        fh = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False)
+        fh.write(text)
+        fh.close()
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
+
+    def test_backslash_path_is_accepted(self):
+        # As Notepad would save it: backslashes inside double quotes.
+        path = self.write('[wallet]\npath = "C:\\Users\\Owner\\Downloads\\my.q5w"\nnetwork = "mainnet"\n')
+        s = config.load(path)
+        self.assertIn("my.q5w", s.wallet.path.replace("\\", "/"))
+        self.assertEqual(s.wallet.network, "mainnet")
+
+    def test_single_quoted_backslash_path(self):
+        path = self.write("[wallet]\npath = 'C:\\Users\\Owner\\my.q5w'\n")
+        s = config.load(path)
+        self.assertTrue(s.wallet.path.replace("\\", "/").endswith("my.q5w"))
+
+    def test_missing_closing_quote_explains_the_line(self):
+        path = self.write(
+            '[wallet]\n'
+            'path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w\n'
+            'network = "mainnet"\n')
+        with self.assertRaises(config.ConfigError) as cm:
+            config.load(path)
+        msg = str(cm.exception)
+        self.assertIn("closing quote", msg.lower())
+        self.assertIn(path, msg)
+        self.assertIn("network = \"mainnet\"", msg)
+        self.assertIn("C:/Users/Owner", msg)
+
+    def test_stray_quote_explains_expected_equals(self):
+        path = self.write(
+            '[wallet]\npath = "C:/tmp/my.q5w"\n"network = "mainnet"\n')
+        with self.assertRaises(config.ConfigError) as cm:
+            config.load(path)
+        msg = str(cm.exception).lower()
+        self.assertIn("leftover quote", msg)
+        self.assertIn("own line", msg)
+
+    def test_cli_config_error_path_returns_2(self):
+        path = self.write('[wallet]\npath = "C:/tmp/my.q5w\nnetwork = "mainnet"\n')
+        rc = cli.main(["--config", path, "--check"])
+        self.assertEqual(rc, 2)
+
+    def test_profile_overlays_without_dropping_wallet(self):
+        root = Path(__file__).resolve().parent.parent
+        path = self.write('[wallet]\naddress = "q51abc"\n')
+        s = config.load(path)
+        config.apply_profile(s, "lowram")
+        self.assertEqual(s.wallet.address, "q51abc")
+        self.assertTrue(s.model.path.endswith("qwen2.5-1.5b-instruct-q4_k_m.gguf"))
+        self.assertEqual(s.model.min_ram_gb, 3.0)
+        # default q512 folder path shouldn't be required for this
+        self.assertTrue(any("profile" in n for n in s.notes) or "profile" in s.source)
+
+    def test_lookup_extra_models(self):
+        low = models.lookup_model("lowram")
+        big = models.lookup_model("bigbox")
+        self.assertEqual(low.size, 1_117_320_736)
+        self.assertEqual(low.sha256, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e")
+        self.assertEqual(big.size, 8_098_525_184)
+        self.assertEqual(big.sha256, "b36a4e1c3ddf2ba6fd5501b926128e5fc6430881caaff07e9629bd18f06f685f")
+        with self.assertRaises(ValueError):
+            models.lookup_model("nope")
+
+
+class WalletDiscoverTests(unittest.TestCase):
+    def test_nested_win64_layout(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            qbot = d / "QBot-0.1.1-windows-x86_64" / "QBot"
+            node = d / "q512-win64-9d14d23" / "q512-win64-9d14d23"
+            qbot.mkdir(parents=True)
+            node.mkdir(parents=True)
+            wallet = node / "my.q5w"
+            wallet.write_bytes(b"x")
+            (node / "q512.conf").write_text("rpcport=51213\n")
+            found = config.discover_wallet(qbot)
+            self.assertEqual(found, wallet.resolve())
+            folders = config.discover_q512_dirs(qbot)
+            self.assertIn(node.resolve(), folders)
+
+    def test_sibling_win64_and_q512_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            qbot = d / "QBot"
+            sib = d / "q512-win64-9d14d23"
+            classic = d / "Q512"
+            qbot.mkdir()
+            sib.mkdir()
+            classic.mkdir()
+            (sib / "my.q5w").write_bytes(b"x")
+            (classic / "my.q5w").write_bytes(b"x")
+            (classic / "q512.conf").write_text("rpcport=52000\n")
+            # Classic ../Q512 is a match; so is the win64 sibling.
+            folders = config.discover_q512_dirs(qbot)
+            self.assertIn((classic).resolve(), folders)
+            self.assertIn((sib).resolve(), folders)
+            # Prefer the folder that also has q512.conf when picking a wallet.
+            found = config.discover_wallet(qbot, classic)
+            self.assertEqual(found, (classic / "my.q5w").resolve())
+
+    def test_linux64_sibling(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            qbot = d / "QBot"
+            node = d / "q512-linux64-9d14d23"
+            qbot.mkdir()
+            node.mkdir()
+            (node / "my.q5w").write_bytes(b"x")
+            self.assertEqual(config.discover_wallet(qbot), (node / "my.q5w").resolve())

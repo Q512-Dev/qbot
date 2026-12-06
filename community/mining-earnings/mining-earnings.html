@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Q512 Mining Earnings</title>
+<style>
+  body {
+    background-color: #121212;
+    color: #ffffff;
+    font-family: Arial, sans-serif;
+  }
+  .card {
+    background-color: #222222;
+    padding: 10px;
+    margin: 10px 0;
+    border-radius: 5px;
+  }
+  .error {
+    background-color: #ff6347;
+    padding: 10px;
+    margin: 10px 0;
+    border-radius: 5px;
+    display: none;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    border: 1px solid #333333;
+    padding: 8px;
+    text-align: left;
+  }
+  th {
+    background-color: #333333;
+  }
+  .spendable {
+    color: #4caf50;
+  }
+  .maturing {
+    color: #ff9800;
+  }
+</style>
+</head>
+<body>
+<div id="error" class="error"></div>
+<div class="card">
+  <h2>Summary</h2>
+  <p>Blocks Found: <span id="blocksFound"></span></p>
+  <p>Total Mined: <span id="totalMined"></span> Q512</p>
+  <p>Spendable Now: <span id="spendableNow"></span> Q512</p>
+  <p>Still Maturing: <span id="maturing"></span> Q512</p>
+  <p>Blocks Found in Last 720: <span id="last720"></span></p>
+</div>
+<div class="card">
+  <h2>Recent Mined Outputs</h2>
+  <table id="recentOutputs">
+    <thead>
+      <tr>
+        <th>Block Height</th>
+        <th>Amount (Q512)</th>
+        <th>Confirmations</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- Outputs will be added here -->
+    </tbody>
+  </table>
+</div>
+<script>
+  async function fetchData() {
+    try {
+      const response = await fetch('/api/wallet_unspent?limit=1000');
+      const data = await response.json();
+      if (data.ok) {
+        displayData(data.result);
+      } else {
+        document.getElementById('error').textContent = data.error;
+        document.getElementById('error').style.display = 'block';
+      }
+    } catch (error) {
+      document.getElementById('error').textContent = 'An error occurred: ' + error;
+      document.getElementById('error').style.display = 'block';
+    }
+  }
+
+  function displayData(result) {
+    const totalMined = result.outputs.filter(o => o.coinbase).reduce((acc, o) => acc + o.value, 0) / 100000000;
+    const spendableNow = result.outputs.filter(o => o.coinbase && o.spendable).reduce((acc, o) => acc + o.value, 0) / 100000000;
+    const maturing = result.outputs.filter(o => o.coinbase && !o.spendable).reduce((acc, o) => acc + o.value, 0) / 100000000;
+    const last720 = result.outputs.filter(o => o.coinbase && o.height > result.height - 720).reduce((acc, o) => acc + o.value, 0) / 100000000;
+    const blocksFound = result.outputs.filter(o => o.coinbase).length;
+
+    document.getElementById('totalMined').textContent = totalMined.toFixed(8);
+    document.getElementById('spendableNow').textContent = spendableNow.toFixed(8);
+    document.getElementById('maturing').textContent = maturing.toFixed(8);
+    document.getElementById('blocksFound').textContent = blocksFound;
+    document.getElementById('last720').textContent = last720.toFixed(8);
+
+    const tbody = document.querySelector('#recentOutputs tbody');
+    tbody.innerHTML = '';
+    result.outputs.filter(o => o.coinbase).sort((a, b) => b.height - a.height).slice(0, 50).forEach(output => {
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td><a href="https://explorer.q512.dev/blocks/${output.height}.html">${output.height}</a></td>
+        <td>${output.value / 100000000}</td>
+        <td>${output.confirmations}</td>
+        <td class="${output.spendable ? 'spendable' : 'maturing'}">${output.spendable ? 'spendable' : 'maturing'}</td>
+      `;
+      tbody.appendChild(row);
+    });
+  }
+
+  setInterval(fetchData, 60000);
+  fetchData();
+</script>
+</body>
+</html>
