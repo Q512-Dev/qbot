@@ -7,14 +7,17 @@
   Valid names are run; unknown names or bad arguments get one short error
   and then a forced plain-text answer. Tool rounds are capped at 3, with
   a 180-second overall deadline.
-- "checking node..." is printed on its own line and is not overwritten
-  mid-word.
+- "checking node..." is printed on its own line, and only when a tool
+  actually calls the node RPC. Local tools such as `supply_schedule` show
+  "checking..." instead.
 - New `supply_schedule` tool (no node) for subsidy and issuance questions,
-  matching the Q512 consensus functions exactly. Scheduled issuance before
-  the 1 Q512 tail (height 3,942,000) is 3,169,419,336,403,200 base units
-  (31,694,193.36403200 Q512); spendable issuance is 25 Q512 lower because
-  genesis claims 0. The system prompt carries the same figures and tells
-  the model to use the tool rather than invent numbers.
+  matching the Q512 consensus functions exactly. The tool result leads with
+  a ready-to-say total: 31,694,168.36403200 Q512 will have been produced
+  before the 1 Q512 tail starts at height 3,942,000. If the model omits
+  that figure on a supply, total, or tail question, QBot appends the line
+  so the number always appears. Large figures use thousands separators
+  (3,942,000; 262,800; 31,694,168.36403200). Scheduled issuance is 25 Q512
+  higher than the produced total because genesis claims 0.
 
 ## 0.1.1
 

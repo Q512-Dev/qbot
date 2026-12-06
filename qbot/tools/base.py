@@ -64,6 +64,7 @@ class Tool:
     handler: Callable[..., Any]
     parameters: dict = field(default_factory=lambda: {"type": "object", "properties": {}})
     access: Access = Access.READ
+    uses_node: bool = False
 
     def schema(self) -> dict:
         """OpenAI / Qwen style function description."""
@@ -106,6 +107,10 @@ class ToolRegistry:
 
     def names(self) -> list[str]:
         return [t.name for t in self.available()]
+
+    def uses_node(self, name: str) -> bool:
+        tool = self._tools.get(name)
+        return bool(tool and tool.uses_node)
 
     def schemas(self) -> list[dict]:
         return [t.schema() for t in self.available()]

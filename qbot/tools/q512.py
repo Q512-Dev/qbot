@@ -10,6 +10,7 @@ import re
 from .base import Tool, ToolError
 from .rpc import NodeError, NodeRPC
 from .wallet_file import WalletFileError, decode_address, read_public_info
+from dataclasses import replace
 
 COIN = 100_000_000
 SCAN_BATCH = 16          # q512d's per-call limit for scanwallettransactions
@@ -197,7 +198,7 @@ class Q512Tools:
 
     def tools(self) -> list[Tool]:
         none = {"type": "object", "properties": {}}
-        return [
+        return [replace(t, uses_node=True) for t in [
             Tool("node_status", "Q512 node state: height, best block, peers, sync status, "
                  "version. Use for 'is my node synced', 'what height'.", self.node_status, none),
             Tool("node_version", "Version and build commit of the local q512d.",
@@ -220,4 +221,4 @@ class Q512Tools:
                  {"type": "object", "properties": {"blocks": {"type": "integer"}}}),
             Tool("cargo_key_info", "Fingerprint of the wallet's ML-KEM-1024 cargo public key.",
                  self.cargo_key_info, none),
-        ]
+        ]]

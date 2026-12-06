@@ -36,12 +36,14 @@ SYSTEM_PROMPT = (
     "supply_schedule (no node needed; omit height for the totals when the 1 Q512 tail "
     "starts). Do not call block_info or any node tool for those questions. "
     "Q512 consensus, for context: 120-second blocks; 25 Q512 reward reduced by "
-    "floor(previous * 4 / 5) in base units (1 Q512 = 100000000) every 262800 blocks "
-    "(about one year); a 1 Q512 tail from height 3942000 (epoch 15); scheduled issuance "
-    "before the tail (heights 0 through 3941999) is 3169419336403200 base units "
-    "(31694193.36403200 Q512), including the unclaimed height-0 subsidy of 25 Q512; "
-    "genesis claims 0, so coins actually produced before the tail are 3169416836403200 "
-    "base units (31694168.36403200 Q512); the tail then adds 262800 Q512 a year; "
+    "floor(previous * 4 / 5) in base units (1 Q512 = 100000000) every 262,800 blocks "
+    "(about one year); a 1 Q512 tail from height 3,942,000 (epoch 15); scheduled issuance "
+    "before the tail (heights 0 through 3,941,999) is 3,169,419,336,403,200 base units "
+    "(31,694,193.36403200 Q512), including the unclaimed height-0 subsidy of 25 Q512; "
+    "genesis claims 0, so coins actually produced before the tail are "
+    "31,694,168.36403200 Q512 (3,169,416,836,403,200 base units). Always state that "
+    "produced-before-tail total when the user asks about supply, total issuance, or "
+    "the tail. The tail then adds 262,800 Q512 a year; "
     "100-block coinbase maturity; ASERT difficulty with a 3600-second (one-hour) "
     "half-life after a 3-block bootstrap; 2 MiB maximum block size; ML-DSA-87 signatures; "
     "ML-KEM-1024 cargo of up to 512 bytes; no premine. Still use supply_schedule rather "
@@ -185,19 +187,35 @@ class StreamFilter:
     """Buffer the start of a reply; never print a tool-call payload."""
 
     def __init__(self, emit: Callable[[str], None] | None,
-                 on_hold: Callable[[], None] | None = None):
+                 on_hold: Callable[..., None] | None = None,
+                 uses_node: Callable[[str], bool] | None = None):
         self.emit = emit
         self.on_hold = on_hold
+        self.uses_node = uses_node or (lambda _name: False)
         self.held = ""
         self.blocked = False
         self.decided = False
         self.emitted = ""
         self._held_signaled = False
 
+    def _hold_label(self) -> str:
+        found = re.search(r'"name"\s*:\s*"([^"]+)"', self.held)
+        if found and self.uses_node(found.group(1)):
+            return "checking node..."
+        return "checking..."
+
     def _signal_hold(self) -> None:
+        # Wait until the tool name is visible so a local tool is not labelled
+        # as a node call. _model_turn also signals once calls are parsed.
         if self.on_hold and not self._held_signaled:
+            if not re.search(r'"name"\s*:\s*"[^"]+"', self.held):
+                return
             self._held_signaled = True
-            self.on_hold()
+            label = self._hold_label()
+            try:
+                self.on_hold(label)
+            except TypeError:
+                self.on_hold()
 
     def _classify(self, text: str) -> str | None:
         """'tool', 'prose', or None if we still need more text."""
@@ -221,6 +239,9 @@ class StreamFilter:
 
     def feed(self, piece: str) -> None:
         if self.blocked:
+            if piece:
+                self.held += piece
+                self._signal_hold()
             return
         text = self.held + piece
         if not self.decided:
@@ -324,28 +345,50 @@ def format_result(name: str, outcome: dict) -> str:
     if name == "node_version":
         return "q512d %s (%s)" % (r.get("version"), r.get("commit"))
     if name == "supply_schedule":
+        from .emission import grouped, pre_tail_produced_sentence
+        lead = r.get("say") or pre_tail_produced_sentence()
         if "height" in r:
             return (
-                "At height %s the subsidy is %s. Scheduled issuance for heights "
-                "[0, %s) is %s base units (%s). Spendable issuance is %s base units "
-                "(%s), because genesis claims 0 of its scheduled 25 Q512. The 1 Q512 "
-                "tail begins at height %s."
-                % (r["height"], r["subsidy"], r["height"],
-                   "{:,}".format(r["scheduled_issuance_before_height_base_units"]),
+                "%s At height %s the subsidy is %s. Scheduled issuance for heights "
+                "[0, %s) is %s base units (%s). Spendable issuance at that height "
+                "is %s base units (%s), because genesis claims 0 of its scheduled "
+                "25 Q512."
+                % (lead, grouped(r["height"]), r["subsidy"], grouped(r["height"]),
+                   grouped(r["scheduled_issuance_before_height_base_units"]),
                    r["scheduled_issuance_before_height"],
-                   "{:,}".format(r["spendable_issuance_before_height_base_units"]),
-                   r["spendable_issuance_before_height"], r["first_tail_height"]))
+                   grouped(r["spendable_issuance_before_height_base_units"]),
+                   r["spendable_issuance_before_height"]))
         return (
-            "The 1 Q512 tail starts at height %s (epoch 15). Scheduled issuance "
-            "for heights 0 through 3941999 is %s base units (%s), including the "
-            "unclaimed height-0 subsidy of 25 Q512. Genesis claims 0, so coins "
-            "actually produced before the tail are %s base units (%s). The tail "
-            "then adds %s a year."
-            % (r["first_tail_height"],
-               "{:,}".format(r["pre_tail_scheduled_base_units"]), r["pre_tail_scheduled"],
-               "{:,}".format(r["pre_tail_spendable_base_units"]), r["pre_tail_spendable"],
+            "%s Scheduled issuance for heights 0 through 3,941,999 is %s base "
+            "units (%s), including the unclaimed height-0 subsidy of 25 Q512. "
+            "The tail then adds %s a year."
+            % (lead,
+               grouped(r["pre_tail_scheduled_base_units"]), r["pre_tail_scheduled"],
                r["tail_per_year"]))
     return json.dumps(r, indent=2)
+
+
+# Questions about the schedule totals, not about a wallet balance.
+SUPPLY_TOTAL_RE = re.compile(
+    r"\b(when the (1|one)[- ]coin tail|1[- ]coin tail starts|tail starts|"
+    r"supply at|total (scheduled )?(supply|issuance)|coins will be produced|"
+    r"how many coins (will be )?(produced|issued)|block reward|subsidy schedule|"
+    r"emission schedule)\b", re.I)
+# 31,694,168 with or without separators (the produced-before-tail integer).
+PRODUCED_BEFORE_TAIL_RE = re.compile(r"31,?694,?168")
+
+
+def ensure_pre_tail_total(question: str, answer: str) -> str:
+    """If this is a supply/total/tail question, make sure the produced total is in the answer."""
+    if not SUPPLY_TOTAL_RE.search(question or ""):
+        return answer
+    if PRODUCED_BEFORE_TAIL_RE.search(answer or ""):
+        return answer
+    from .emission import pre_tail_produced_sentence
+    line = pre_tail_produced_sentence()
+    if (answer or "").strip():
+        return answer.rstrip() + "\n" + line
+    return line
 
 
 class Session:
@@ -377,8 +420,17 @@ class Session:
 
     # -- turns -------------------------------------------------------------
     def ask(self, text: str, emit: Callable[[str], None] | None = None,
-            on_hold: Callable[[], None] | None = None) -> Reply:
+            on_hold: Callable[..., None] | None = None) -> Reply:
         reply = self._ask(text, emit, on_hold)
+        filled = ensure_pre_tail_total(text, reply.text)
+        if filled != reply.text:
+            extra = filled[len(reply.text):] if filled.startswith(reply.text) else "\n" + filled
+            if not extra.startswith("\n"):
+                extra = "\n" + extra
+            if emit and reply.streamed:
+                emit(extra)
+            reply = Reply(filled, reply.source, streamed=reply.streamed,
+                          cut_off=reply.cut_off, note=reply.note)
         if text.strip().lower() in ("continue", "/continue") and self.last_reply:
             self.last_reply += "\n" + reply.text
         else:
@@ -409,7 +461,8 @@ class Session:
                 self.history.extend(turn + [{"role": "assistant", "content": visible}])
                 return Reply(visible, "model", streamed=streamed, cut_off=True)
             messages, limit = self._messages(turn)
-            filt = StreamFilter(None if force_text else emit, on_hold=on_hold)
+            filt = StreamFilter(None if force_text else emit, on_hold=on_hold,
+                                uses_node=self.registry.uses_node)
             out, finish = self.model.complete(messages, limit, self.temperature, self.timeout,
                                               on_text=filt.feed)
             calls = parse_tool_calls(out, known)
@@ -433,14 +486,24 @@ class Session:
                 return Reply(visible, "model", streamed=bool(filt.emitted),
                              cut_off=finish in ("length", "stalled"))
             turn.append({"role": "assistant", "content": out.strip()})
+            if on_hold:
+                label = ("checking node..."
+                         if any(self.registry.uses_node(n) for n, _ in calls)
+                         else "checking...")
+                try:
+                    on_hold(label)
+                except TypeError:
+                    on_hold()
             responses = []
             failed = False
             for name, args in calls:
                 outcome = self.registry.call(name, args)
                 if not outcome.get("ok"):
                     failed = True
-                responses.append("<tool_response>\n%s\n</tool_response>"
-                                 % ToolRegistry.render(outcome))
+                body = ToolRegistry.render(outcome)
+                if name == "supply_schedule" and outcome.get("ok"):
+                    body = format_result(name, outcome) + "\n" + body
+                responses.append("<tool_response>\n%s\n</tool_response>" % body)
             turn.append({"role": "user", "content": "\n".join(responses)})
             if failed:
                 turn.append({"role": "user", "content": FORCE_TEXT})

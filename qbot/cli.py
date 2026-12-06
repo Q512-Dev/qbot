@@ -310,10 +310,13 @@ def one_turn(session: Session, text: str, verbose: bool, stream: bool) -> int:
             status["shown"] = False
         md.feed(piece)
 
-    def on_hold() -> None:
+    def on_hold(label: str = "checking...") -> None:
         if stream and not status["shown"]:
             # Own line, so a later answer cannot overwrite it mid-word.
-            sys.stdout.write("checking node...\n")
+            # "checking node..." only when a tool actually talks to the node.
+            if label not in ("checking node...", "checking..."):
+                label = "checking..."
+            sys.stdout.write(label + "\n")
             sys.stdout.flush()
             status["shown"] = True
 

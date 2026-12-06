@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from qbot.agent import Session, StreamFilter, parse_tool_calls
+from qbot.agent import Session, StreamFilter, parse_tool_calls, ensure_pre_tail_total
 from qbot.engine import ModelError
 from qbot.tools import Tool, ToolRegistry
 
@@ -183,9 +183,11 @@ FENCED_BLOCK_INFO = "```json\n" + RAW_BLOCK_INFO + "\n```"
 def registry_with_block_and_supply():
     from qbot.emission import supply_tool
     reg = ToolRegistry()
-    reg.register(Tool("node_status", "status", lambda: {"height": 42, "synced": True}))
+    reg.register(Tool("node_status", "status", lambda: {"height": 42, "synced": True},
+                      uses_node=True))
     reg.register(Tool("block_info", "b", lambda hash="tip": {"hash": hash, "size": 1},
-                      {"type": "object", "properties": {"hash": {"type": "string"}}}))
+                      {"type": "object", "properties": {"hash": {"type": "string"}}},
+                      uses_node=True))
     reg.register(supply_tool())
     return reg
 
@@ -227,13 +229,44 @@ class ToolCallPrintingTests(unittest.TestCase):
     def test_supply_question_uses_schedule_tool_without_a_node(self):
         # A model that correctly calls supply_schedule, plus the rules intent path.
         call = '{"name": "supply_schedule", "arguments": {}}'
-        model = FakeModel([call, "Scheduled issuance before the tail is 31694193.36403200 Q512."])
+        model = FakeModel([call, "Scheduled issuance before the tail is 31,694,193.36403200 Q512."])
         shown = []
         r = Session(registry_with_block_and_supply(), FakeRules(), model).ask(
             "how many coins will be produced when the 1 coin tail starts", shown.append)
-        self.assertIn("31694193.36403200", r.text)
+        # The scheduled figure is not the produced total; the post-check must add it.
+        self.assertIn("31,694,168", r.text)
         self.assertNotIn("block_info", "".join(shown))
         self.assertIn("3169419336403200", model.seen[1][-1]["content"])
+        self.assertIn("31,694,168.36403200 Q512", model.seen[1][-1]["content"])
+
+    def test_tail_question_always_includes_produced_total(self):
+        # The exact phrasing from the v0.1.2 Windows test: the model mentioned
+        # the height and the yearly tail, but left out the produced total.
+        question = "how many coins will be produced when the 1 coin tail starts"
+        omitted = ("The 1 Q512 tail will start at height 3942000 and add "
+                   "262800 Q512 a year to the supply.")
+        self.assertNotIn("31694168", omitted.replace(",", ""))
+        call = '{"name": "supply_schedule", "arguments": {}}'
+        model = FakeModel([call, omitted])
+        shown = []
+        holds = []
+        r = Session(registry_with_block_and_supply(), FakeRules(), model).ask(
+            question, shown.append, on_hold=holds.append)
+        self.assertIn("31,694,168", r.text)
+        self.assertIn("31,694,168", "".join(shown))
+        self.assertTrue(any(h == "checking..." for h in holds))
+        self.assertFalse(any("node" in str(h) for h in holds))
+        # And the bare helper agrees.
+        self.assertIn("31,694,168", ensure_pre_tail_total(question, omitted))
+
+    def test_node_tool_hold_says_checking_node(self):
+        call = '{"name": "block_info", "arguments": {"hash": "tip"}}'
+        model = FakeModel([call, "The block is 1 byte."])
+        holds = []
+        Session(registry_with_block_and_supply(), FakeRules(), model).ask(
+            "what size is that block?", lambda _s: None, on_hold=holds.append)
+        self.assertTrue(any(h == "checking node..." for h in holds))
+        self.assertFalse(any(h == "checking..." for h in holds))
 
 
 if __name__ == "__main__":

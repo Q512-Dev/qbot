@@ -27,10 +27,16 @@ COINBASE_MATURITY = 100
 MAX_BLOCK_SIZE = 2 * 1024 * 1024
 
 
-def coins(base_units: int) -> str:
+def grouped(n: int) -> str:
+    """Integer with thousands separators (3,942,000)."""
+    return "{:,}".format(int(n))
+
+
+def coins(base_units: int, group: bool = False) -> str:
     sign = "-" if base_units < 0 else ""
     whole, frac = divmod(abs(int(base_units)), COIN)
-    return "%s%d.%08d" % (sign, whole, frac)
+    body = grouped(whole) if group else "%d" % whole
+    return "%s%s.%08d" % (sign, body, frac)
 
 
 def subsidy_for_epoch(epoch: int) -> int:
@@ -83,28 +89,36 @@ PRE_TAIL_SCHEDULED = cumulative_scheduled(FIRST_TAIL_HEIGHT)
 PRE_TAIL_SPENDABLE = spendable_issuance(FIRST_TAIL_HEIGHT)
 
 
+def pre_tail_produced_sentence() -> str:
+    """Lead sentence for tail/supply totals: produced coins, then the height."""
+    return ("%s Q512 will have been produced before the 1 Q512 tail starts "
+            "at height %s." % (coins(PRE_TAIL_SPENDABLE, group=True),
+                               grouped(FIRST_TAIL_HEIGHT)))
+
+
 def schedule_at(height: int | None = None) -> dict:
     """A complete, node-free view of the schedule, optionally at ``height``."""
     info = {
+        "say": pre_tail_produced_sentence(),
         "target_block_time_seconds": TARGET_BLOCK_TIME,
         "epoch_length_blocks": BLOCKS_PER_EPOCH,
         "initial_subsidy_base_units": INITIAL_SUBSIDY,
-        "initial_subsidy": coins(INITIAL_SUBSIDY) + " Q512",
+        "initial_subsidy": coins(INITIAL_SUBSIDY, group=True) + " Q512",
         "reduction": "floor(previous * 4 / 5) in base units",
         "tail_subsidy_base_units": TAIL_SUBSIDY,
-        "tail_subsidy": coins(TAIL_SUBSIDY) + " Q512",
+        "tail_subsidy": coins(TAIL_SUBSIDY, group=True) + " Q512",
         "first_tail_height": FIRST_TAIL_HEIGHT,
         "first_tail_epoch": 15,
         "pre_tail_scheduled_base_units": PRE_TAIL_SCHEDULED,
-        "pre_tail_scheduled": coins(PRE_TAIL_SCHEDULED) + " Q512",
+        "pre_tail_scheduled": coins(PRE_TAIL_SCHEDULED, group=True) + " Q512",
         "pre_tail_spendable_base_units": PRE_TAIL_SPENDABLE,
-        "pre_tail_spendable": coins(PRE_TAIL_SPENDABLE) + " Q512",
+        "pre_tail_spendable": coins(PRE_TAIL_SPENDABLE, group=True) + " Q512",
         "genesis_claim_base_units": 0,
         "genesis_note": ("canonical genesis claims 0 of its scheduled 25 Q512; "
                          "spendable issuance is 25 Q512 lower than scheduled "
                          "whenever at least one block exists"),
         "tail_per_year_base_units": TAIL_SUBSIDY * BLOCKS_PER_EPOCH,
-        "tail_per_year": coins(TAIL_SUBSIDY * BLOCKS_PER_EPOCH) + " Q512",
+        "tail_per_year": coins(TAIL_SUBSIDY * BLOCKS_PER_EPOCH, group=True) + " Q512",
         "coinbase_maturity_blocks": COINBASE_MATURITY,
         "asert_half_life_seconds": ASERT_HALF_LIFE,
         "max_block_size_bytes": MAX_BLOCK_SIZE,
@@ -119,12 +133,12 @@ def schedule_at(height: int | None = None) -> dict:
             "height": height,
             "epoch": height // BLOCKS_PER_EPOCH,
             "subsidy_base_units": sub,
-            "subsidy": coins(sub) + " Q512",
+            "subsidy": coins(sub, group=True) + " Q512",
             "in_tail": height >= FIRST_TAIL_HEIGHT,
             "scheduled_issuance_before_height_base_units": scheduled,
-            "scheduled_issuance_before_height": coins(scheduled) + " Q512",
+            "scheduled_issuance_before_height": coins(scheduled, group=True) + " Q512",
             "spendable_issuance_before_height_base_units": spendable_issuance(height),
-            "spendable_issuance_before_height": coins(spendable_issuance(height)) + " Q512",
+            "spendable_issuance_before_height": coins(spendable_issuance(height), group=True) + " Q512",
         })
     return info
 
@@ -142,7 +156,7 @@ def supply_tool() -> Tool:
         "emission, tail, or 'how many coins' questions about the schedule, "
         "not for the user's wallet. Omit height (or pass the first tail "
         "height, 3942000) for the totals when the 1 Q512 tail starts. "
-        "Figures are exact integer base units (1 Q512 = 100000000).",
+        "Lead with the coins produced before the tail (31,694,168.36403200 Q512 at height 3,942,000). Figures are exact integer base units (1 Q512 = 100000000).",
         supply_schedule,
         {"type": "object", "properties": {
             "height": {"type": "integer",

@@ -58,8 +58,9 @@ class SupplyToolTests(unittest.TestCase):
         self.assertEqual(r["first_tail_height"], 3_942_000)
         self.assertEqual(r["pre_tail_scheduled_base_units"], 3_169_419_336_403_200)
         self.assertEqual(r["pre_tail_spendable_base_units"], 3_169_416_836_403_200)
-        self.assertEqual(r["tail_per_year"], "262800.00000000 Q512")
+        self.assertEqual(r["tail_per_year"], "262,800.00000000 Q512")
         self.assertTrue(r["no_premine"])
+        self.assertIn("31,694,168.36403200 Q512", r["say"])
 
     def test_at_first_tail_height(self):
         r = emission.supply_schedule(height=3_942_000)
@@ -79,13 +80,20 @@ class SupplyQuestionTests(unittest.TestCase):
         s = Session(self.registry(), FakeRules(), None)
         r = s.ask("how many coins will be produced when the 1 coin tail starts")
         self.assertEqual(r.source, "tool")
-        self.assertIn("31694193.36403200 Q512", r.text)
+        self.assertTrue(r.text.startswith(
+            "31,694,168.36403200 Q512 will have been produced"))
+        self.assertIn("31,694,168", r.text)
+        self.assertIn("31,694,193.36403200 Q512", r.text)
         self.assertIn("3,169,419,336,403,200", r.text)
-        self.assertIn("31694168.36403200 Q512", r.text)
-        self.assertIn("3942000", r.text.replace(",", ""))
+        self.assertIn("3,942,000", r.text)
+        self.assertIn("262,800", r.text)
 
     def test_format_uses_exact_base_units(self):
         text = format_result("supply_schedule",
                              {"ok": True, "result": emission.supply_schedule()})
+        self.assertTrue(text.startswith(
+            "31,694,168.36403200 Q512 will have been produced"))
         self.assertIn("3,169,419,336,403,200", text)
-        self.assertIn("31694193.36403200 Q512", text)
+        self.assertIn("31,694,193.36403200 Q512", text)
+        self.assertIn("3,942,000", text)
+        self.assertIn("262,800", text)
