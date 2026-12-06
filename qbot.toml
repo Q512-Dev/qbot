@@ -48,8 +48,8 @@ address = ""
 # level deeper (the usual Windows zip layout:
 # ../q512-win64-<id>/q512-win64-<id>/my.q5w).
 # Paths may use forward slashes, or single quotes if you prefer backslashes:
-#   path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
-#   path = 'C:\Users\Owner\Downloads\q512-win64-9d14d23\q512-win64-9d14d23\my.q5w'
+#   path = "C:/Users/You/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
+#   path = 'C:\Users\You\Downloads\q512-win64-9d14d23\q512-win64-9d14d23\my.q5w'
 # Double-quoted backslashes are invalid TOML and will be rewritten when possible.
 path = ""
 network = "mainnet"

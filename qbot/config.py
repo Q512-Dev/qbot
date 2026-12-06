@@ -156,8 +156,8 @@ def explain_toml_error(path: Path, exc: Exception, text: str) -> str:
     example = (
         "Each setting goes on its own line. Write paths with forward slashes, or "
         "use single quotes so backslashes are kept as-is:\n"
-        '  path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"\n'
-        "  path = 'C:\\Users\\Owner\\Downloads\\q512-win64-9d14d23\\q512-win64-9d14d23\\my.q5w'\n"
+        '  path = "C:/Users/You/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"\n'
+        "  path = 'C:\\Users\\You\\Downloads\\q512-win64-9d14d23\\q512-win64-9d14d23\\my.q5w'\n"
         '  network = "mainnet"'
     )
     head = "could not read %s (%s): %s" % (path, where, msg)

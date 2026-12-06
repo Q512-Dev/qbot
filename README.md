@@ -10,12 +10,12 @@ when my node falls behind." Answers come from a local model, and QBot checks
 your node directly when the question is about your node.
 
 It is a starting point for builders, not a finished product. It **reads**
-your node and wallet. It can't send coins, mine, or see your password. It
-ships with one model that runs on an 8 GB machine, and you can swap in a
-bigger one with a single line of config. If your computer can't run a model,
-QBot still works: a rule-based chatbot ([PyBot](https://github.com/huggingface/pybot)
-from Hugging Face) answers instead, and the dashboard and node commands keep
-working.
+your node and wallet. It can't send coins, mine, or see your password. The
+default model is meant for about 8 GB of RAM; a smaller profile is included
+for tighter machines, and you can swap in a bigger model with one line of
+config. If your computer can't run a model, QBot still works: a rule-based
+chatbot ([PyBot](https://github.com/huggingface/pybot) from Hugging Face)
+answers instead, and the dashboard and node commands keep working.
 
 Take it apart and build on it.
 
@@ -23,47 +23,52 @@ Take it apart and build on it.
 
 ## Quick start
 
-1. **Download and unzip** next to your Q512 folder, so you have two folders
-   side by side:
+Windows: `QBot-<version>-windows-x86_64.zip`. Linux: `QBot-<version>-linux-x86_64.tar.gz`.
+Check the file against `SHA256SUMS` before you run it.
+
+1. **Unzip.** On Windows, right-click the zip, Extract All. You want the folder
+   that contains `QBot.exe` (it is named `QBot`). Put that folder next to your
+   Q512 folder if you can, for example both under Downloads:
 
    ```text
-   Q512/     your node, wallet and miner (as you have it now)
-   QBot/     this
+   q512-win64-.../     your node, wallet and miner
+   QBot/               this
    ```
 
-   - Windows: `QBot-<version>-windows-x86_64.zip`
-   - Linux: `QBot-<version>-linux-x86_64.tar.gz`
+   On Linux: `tar -xzf QBot-<version>-linux-x86_64.tar.gz`.
 
-   You can check the download against `SHA256SUMS`.
+2. **Get the model** (about 4.7 GB, one time). Windows: double-click
+   `get-model.bat`. Linux: `./get-model.sh`. This downloads
+   `qwen2.5-coder-7b-instruct-q4_k_m.gguf` from the official Qwen page on
+   Hugging Face into `QBot/models/` and checks its SHA-256. If you skip this
+   step, QBot still starts, using the rule-based fallback.
 
-2. **Get the model** (about 4.7 GB, one time):
-   - Windows: double-click `get-model.bat`
-   - Linux: `./get-model.sh`
+   Under about 8 GB of RAM, get the smaller model instead:
+   `get-model.bat lowram` or `./get-model.sh lowram`, then start QBot with
+   `--profile lowram`.
 
-   This downloads `qwen2.5-coder-7b-instruct-q4_k_m.gguf` from the official
-   Qwen page on Hugging Face into `QBot/models/` and checks its SHA-256. If you
-   skip this step, QBot still starts, using the rule-based fallback.
+3. **Start your Q512 node** as usual (start-node script or the wallet window).
 
-3. **Start your node** as usual (start-node script or the wallet window).
+4. **Run QBot.** Windows: double-click `QBot.exe`. Linux: `./QBot`.
+   It looks for your node at `127.0.0.1:51213`, or at the port in a nearby
+   `q512.conf`. It opens the dashboard at
+   **http://127.0.0.1:51280/tools/Q512.html** and waits for questions in its
+   window.
 
-4. **Run QBot**: double-click `QBot.exe` on Windows, or run `./QBot` on Linux.
-   It finds your node at `127.0.0.1:51213`, or at the port in `../Q512/q512.conf`.
-   It opens the dashboard at **http://127.0.0.1:51280/tools/Q512.html** and
-   waits for questions in its window.
+To see your balance, QBot needs your address or wallet file. It will look for
+`my.q5w` in a `Q512`, `q512-win64-...`, or `q512-linux64-...` folder next to
+QBot, including the usual nested zip layout, and one folder up if QBot was
+left inside its own zip folder. Only the public part of the file is read.
 
-To see your balance, QBot needs to know your address. If `../Q512/my.q5w`
-exists, or your Q512 folder is a `q512-win64-...` (or `q512-linux64-...`)
-directory next to QBot — including the usual nested zip layout, and also
-one folder up when QBot was left inside its own zip folder — it reads the
-public part of `my.q5w` by itself. Otherwise, open `QBot/qbot.toml` and set
-your address, or the wallet path, each on its own line. Use forward slashes
-(or single quotes if you want backslashes):
+If the dashboard shows no balance, open `qbot.toml` in a text editor and set
+one of these. Each setting goes on its own line. Use forward slashes, or
+single quotes if you want backslashes. Close the quote on the same line:
 
 ```toml
 [wallet]
-address = "q51..."      # your receive address
+address = "q51..."
 # or:
-path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
+path = "C:/Users/You/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
 ```
 
 It never asks for, and never needs, your wallet password.
@@ -201,7 +206,8 @@ At start-up, QBot checks your RAM and CPU cores:
 It uses all cores but one, so your PC (or your miner) stays usable. If the
 model file is missing or fails to load, PyBot answers instead. You can force
 either mode with `[model] mode = "model"` or `"rules"`. If you mine on the same
-machine, set `[model] threads` to leave room for the miner.
+machine, set `[model] threads` to leave room for the miner. For a machine
+under about 8 GB, see [Ready profiles](#ready-profiles) (`lowram`).
 
 **Swapping models:** put any `.gguf` file in `models/`. The largest one there
 is used, so adding a bigger model upgrades without deleting anything. You can
@@ -261,7 +267,6 @@ Some honest notes:
 - GPU setups are not tested by the project yet. CPU is the supported path.
 
 ---
-
 
 ## Ready profiles
 

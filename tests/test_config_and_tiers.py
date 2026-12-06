@@ -199,7 +199,7 @@ class PathAndErrorTests(unittest.TestCase):
         self.assertIn("closing quote", msg.lower())
         self.assertIn(path, msg)
         self.assertIn("network = \"mainnet\"", msg)
-        self.assertIn("C:/Users/Owner", msg)
+        self.assertIn("C:/Users/You", msg)
 
     def test_stray_quote_explains_expected_equals(self):
         path = self.write(
