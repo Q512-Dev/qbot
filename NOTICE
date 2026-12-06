@@ -1,0 +1,34 @@
+QBot
+Copyright 2026 Q512 Developers
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software from PyBot by Hugging Face
+  https://github.com/huggingface/pybot
+  Apache License 2.0
+  Copied from commit 7d63c7fbebb44c7e466e5c8b5c1f341ab767929e
+  (pybot.py records the bot/ source commit 24cbc0439e07fd015c0747ab3be6e782a42b5c5b).
+
+Changes from upstream PyBot:
+  * bot/ and pybot.py are included unmodified and are used as the rule-based
+    fallback when no language model can run.
+  * Upstream README images, CI config and its own test suite location were not
+    copied; tests/test_upstream_cli.py is upstream's tests/test_cli.py, moved.
+  * New, Q512-specific code: the qbot/ package (local GGUF model
+    runner, RAM/core tiering, config file, read-only Q512 node and wallet
+    tools), packaging/, scripts/, get-model scripts and documentation.
+    The model launcher is a rewrite of an earlier PyBot packaging launcher.
+
+Hugging Face does not endorse Q512 or this product.
+
+Model (downloaded separately, not included in this repository or the builds):
+  Qwen2.5-Coder-7B-Instruct GGUF, Copyright 2024 Alibaba Cloud,
+  Apache License 2.0 (models/LICENSE-Qwen2.5-Coder)
+  https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF
+  Alibaba Cloud and the Qwen team do not endorse Q512 or this product.
+
+Packaged builds also contain:
+  llama-cpp-python (MIT) https://github.com/abetlen/llama-cpp-python
+  llama.cpp (MIT) https://github.com/ggml-org/llama.cpp
+  NumPy (BSD-3-Clause), Jinja2 (BSD-3-Clause), MarkupSafe (BSD-3-Clause),
+  diskcache (Apache-2.0), typing-extensions (PSF-2.0), and the Python runtime (PSF-2.0),
+  bundled by PyInstaller (GPL-2.0 with bootloader exception).

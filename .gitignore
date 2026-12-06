@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+work/
+.DS_Store
+# Models are downloaded, never committed.
+models/*.gguf
+models/*.part
+# Local logs and pages you generate yourself stay out of git.
+logs/
+tools/*
+!tools/Q512.html
+release/
