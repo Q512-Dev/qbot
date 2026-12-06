@@ -1,0 +1,62 @@
+# QBot settings. Every line is optional; anything left out uses the default shown.
+# Relative paths are relative to this QBot folder. Nothing is stored anywhere else.
+
+[model]
+# auto  = pick by RAM: under min_ram_gb use rule-based PyBot only, otherwise the model
+# model = always try the model (falls back to PyBot if it fails to load)
+# rules = never load a model
+mode = "auto"
+# A GGUF file, e.g. "models/qwen2.5-coder-7b-instruct-q8_0.gguf".
+# Empty = the largest .gguf in models/.
+path = ""
+# Context window in tokens. 0 = 4096 under 12 GB RAM, 8192 above (capped at the model's max).
+ctx = 0
+# Most tokens per reply. 0 = until the model stops or the context is full.
+max_tokens = 0
+# CPU threads. 0 = all cores but one.
+threads = 0
+# Layers to offload to a GPU. 0 = CPU only (the shipped builds are CPU-only).
+# -1 = all layers. Needs a GPU build of llama-cpp-python (see README); if there is no
+# GPU support or loading fails, QBot falls back to the CPU.
+gpu_layers = 0
+temperature = 0.3
+# Seconds to wait for the first token, or between tokens, before giving up.
+timeout = 120
+# Below this much RAM (GB), auto mode skips the model.
+min_ram_gb = 6.0
+
+[node]
+# q512d RPC. It listens on 127.0.0.1 only and has no password.
+rpc_host = "127.0.0.1"
+# 0 = auto: rpcport= from ../Q512/q512.conf if that folder exists, otherwise 51213.
+rpc_port = 0
+# The Q512 folder next to this one (optional). Used for q512.conf and my.q5w.
+q512_folder = "../Q512"
+# A specific q512.conf to read rpcport= from (empty = <q512_folder>/q512.conf).
+conf = ""
+timeout = 10
+# Talking to a node on another machine sends unauthenticated RPC over the network.
+# Leave this false unless you know exactly why you need it.
+allow_remote = false
+
+[wallet]
+# Your address (q51...) is enough for balances and the dashboard.
+address = ""
+# Or your wallet file. Only the public part is read; no password is ever asked for.
+# Empty = ../Q512/my.q5w if it exists.
+path = ""
+network = "mainnet"
+
+[tools]
+# false = plain chat with no node or wallet access.
+enabled = true
+# Read-only is the only mode in this version.
+readonly = true
+
+[web]
+# Local server for the HTML tools in tools/ (127.0.0.1 only).
+enabled = true
+port = 51280
+# Open the dashboard in your browser when QBot starts.
+open_browser = true
+start_page = "tools/Q512.html"
