@@ -73,9 +73,12 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(parse_tool_calls(text, {"node_status"}), [("node_status", {})])
 
     def test_code_answer_with_json_is_not_a_call(self):
-        code = '```json\n{"name": "example", "arguments": {}}\n```'
-        self.assertEqual(parse_tool_calls(code, {"node_status"}), [])
-        self.assertEqual(parse_tool_calls('Here: {"name": "node_status"} ok', {"node_status"}), [])
+        # A long HTML page that happens to mention a JSON object is not a call.
+        html = "```html\n<p>example</p>\n<script>const x = " + '{"name": "node_status", "arguments": {}}' + ";</script>\n```\n" + ("ok " * 200)
+        self.assertEqual(parse_tool_calls(html, {"node_status"}), [])
+        # A short bare name/arguments object, or a ```json fence, is a call.
+        self.assertEqual(parse_tool_calls('```json\n{"name": "example", "arguments": {}}\n```', {"node_status"}),
+                         [("example", {})])
 
     def test_leading_calls_then_guess_runs_calls(self):
         text = ('```json\n{"name": "node_status", "arguments": {}}\n```\n\n'
@@ -93,9 +96,9 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(r.text, "42.")
         self.assertEqual("".join(shown), "42.")
 
-    def test_unknown_leading_json_is_not_a_call(self):
-        text = '```json\n{"name": "example", "arguments": {}}\n```\nThat is a sample.'
-        self.assertEqual(parse_tool_calls(text, {"node_status"}), [])
+    def test_unknown_leading_json_is_a_failed_call(self):
+        text = '```json\n{"name": "example", "arguments": {}}\n```'
+        self.assertEqual(parse_tool_calls(text, {"node_status"}), [("example", {})])
 
     def test_system_prompt_lists_tools_only(self):
         s = Session(registry(), FakeRules(), FakeModel(["hi"]))
@@ -123,7 +126,8 @@ class SessionTests(unittest.TestCase):
                            "I can't do that."])
         r = Session(registry(), FakeRules(), model).ask("broadcast this")
         self.assertEqual(r.text, "I can't do that.")
-        self.assertIn("no such tool", model.seen[1][-1]["content"])
+        dump = " ".join(m["content"] for m in model.seen[1])
+        self.assertIn("no such tool", dump)
 
     def test_tool_rounds_are_capped(self):
         loop = '<tool_call>{"name": "node_status", "arguments": {}}</tool_call>'
@@ -133,11 +137,11 @@ class SessionTests(unittest.TestCase):
 
     def test_history_trimmed_to_context(self):
         model = FakeModel(["ok"] * 50)
-        model.n_ctx = 600
+        model.n_ctx = 900
         s = Session(registry(), FakeRules(), model)
         for _ in range(20):
             s.ask("y" * 400)
-        self.assertLess(model.count_messages(model.seen[-1]), 600)
+        self.assertLess(model.count_messages(model.seen[-1]), 900)
 
     def test_password_never_reaches_model(self):
         model = FakeModel(["ok"])
@@ -163,6 +167,73 @@ class StreamFilterTests(unittest.TestCase):
             f.feed(piece)
         f.finish()
         self.assertEqual("".join(out), "a < b and c")
+
+
+
+RAW_BLOCK_INFO = """{
+  "name": "block_info",
+  "arguments": {
+    "hash": "15eea98864f13a24072edd6eb88b0ef9056e9785d36a020b8b792e5bb19358ce"
+  }
+}"""
+
+FENCED_BLOCK_INFO = "```json\n" + RAW_BLOCK_INFO + "\n```"
+
+
+def registry_with_block_and_supply():
+    from qbot.emission import supply_tool
+    reg = ToolRegistry()
+    reg.register(Tool("node_status", "status", lambda: {"height": 42, "synced": True}))
+    reg.register(Tool("block_info", "b", lambda hash="tip": {"hash": hash, "size": 1},
+                      {"type": "object", "properties": {"hash": {"type": "string"}}}))
+    reg.register(supply_tool())
+    return reg
+
+
+class ToolCallPrintingTests(unittest.TestCase):
+    def test_raw_json_tool_call_is_not_printed_and_is_run(self):
+        model = FakeModel([RAW_BLOCK_INFO, "The block is 1 byte."])
+        shown = []
+        r = Session(registry_with_block_and_supply(), FakeRules(), model).ask(
+            "what size is that block?", shown.append)
+        self.assertEqual(r.text, "The block is 1 byte.")
+        self.assertEqual("".join(shown), "The block is 1 byte.")
+        self.assertNotIn("block_info", "".join(shown))
+        self.assertNotIn("15eea988", "".join(shown))
+        self.assertIn("15eea988", model.seen[1][-1]["content"])
+
+    def test_fenced_json_tool_call_is_not_printed_and_is_run(self):
+        model = FakeModel([FENCED_BLOCK_INFO, "ok."])
+        shown = []
+        r = Session(registry_with_block_and_supply(), FakeRules(), model).ask("size?", shown.append)
+        self.assertEqual(r.text, "ok.")
+        self.assertEqual("".join(shown), "ok.")
+
+    def test_unknown_tool_forces_plain_text_and_does_not_dump_json(self):
+        call = '{"name": "sendrawtransaction", "arguments": {}}'
+        model = FakeModel([call, "I can't do that."])
+        shown = []
+        r = Session(registry_with_block_and_supply(), FakeRules(), model).ask(
+            "broadcast this", shown.append)
+        self.assertEqual(r.text, "I can't do that.")
+        self.assertEqual("".join(shown), "")  # forced-text pass is not streamed
+        self.assertIn("no such tool", model.seen[1][-1]["content"] + model.seen[1][-2]["content"]
+                      if len(model.seen[1]) > 1 else model.seen[1][-1]["content"])
+        self.assertIn("Do not call any tool", model.seen[1][-1]["content"])
+        # One error, then one forced plain-text completion (2 completes).
+        self.assertEqual(len(model.seen), 2)
+        self.assertNotIn("sendrawtransaction", r.text)
+
+    def test_supply_question_uses_schedule_tool_without_a_node(self):
+        # A model that correctly calls supply_schedule, plus the rules intent path.
+        call = '{"name": "supply_schedule", "arguments": {}}'
+        model = FakeModel([call, "Scheduled issuance before the tail is 31694193.36403200 Q512."])
+        shown = []
+        r = Session(registry_with_block_and_supply(), FakeRules(), model).ask(
+            "how many coins will be produced when the 1 coin tail starts", shown.append)
+        self.assertIn("31694193.36403200", r.text)
+        self.assertNotIn("block_info", "".join(shown))
+        self.assertIn("3169419336403200", model.seen[1][-1]["content"])
 
 
 if __name__ == "__main__":

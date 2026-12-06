@@ -69,7 +69,7 @@ path = "C:/Users/Owner/Downloads/q512-win64-9d14d23/q512-win64-9d14d23/my.q5w"
 It never asks for, and never needs, your wallet password.
 
 ```text
-QBot 0.1.1 - a local AI for your Q512 node.
+QBot 0.1.2 - a local AI for your Q512 node.
 Model: qwen2.5-coder-7b-instruct-q4_k_m.gguf (7 CPU threads, 8192-token context), offline.
 Dashboard and HTML tools: http://127.0.0.1:51280/tools/Q512.html
 Read-only: it can check your node and wallet but cannot send coins or see passwords.
@@ -140,6 +140,7 @@ the same read-only tools the AI uses as a JSON API:
 | `/api/wallet_unspent?limit=200` | unspent outputs: height, value (base units), coinbase, spendable, confirmations |
 | `/api/wallet_recent_activity?blocks=160` | recent wallet transactions |
 | `/api/block_info?hash=tip` | hash and size of a block |
+| `/api/supply_schedule` | consensus subsidy and issuance; optional `?height=`; no node needed |
 | `/api/tools` | the list above, from the running QBot |
 
 Every answer is `{"ok": true, "result": {...}}` or `{"ok": false, "error": "..."}`.

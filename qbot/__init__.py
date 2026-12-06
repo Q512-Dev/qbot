@@ -6,5 +6,5 @@ can read a local q512d node and wallet through a small, read-only tool
 layer (see ``qbot.tools``).
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 APP_NAME = "QBot"

@@ -305,21 +305,22 @@ def one_turn(session: Session, text: str, verbose: bool, stream: bool) -> int:
 
     def emit(piece: str) -> None:
         if status["shown"]:
-            sys.stdout.write("\r" + "qbot: ")
+            sys.stdout.write("qbot: ")
             sys.stdout.flush()
             status["shown"] = False
         md.feed(piece)
 
     def on_hold() -> None:
-        if stream and not status["shown"] and not (md and md.buf):
-            sys.stdout.write("checking node...")
+        if stream and not status["shown"]:
+            # Own line, so a later answer cannot overwrite it mid-word.
+            sys.stdout.write("checking node...\n")
             sys.stdout.flush()
             status["shown"] = True
 
     reply = session.ask(text, emit if stream else None, on_hold=on_hold if stream else None)
     if stream:
         if status["shown"]:
-            sys.stdout.write("\r" + "qbot: ")
+            sys.stdout.write("qbot: ")
             sys.stdout.flush()
             status["shown"] = False
         if md:

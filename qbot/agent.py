@@ -9,30 +9,51 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Callable
 
 from .tools.base import ToolRegistry
 
-MAX_TOOL_ROUNDS = 4
+MAX_TOOL_ROUNDS = 3
 PROMPT_SLACK = 32
 MIN_REPLY_TOKENS = 128
+TURN_DEADLINE = 180.0
+SHORT_REPLY = 1500
 TOOL_TAG = "<tool_call>"
 TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*(?:</tool_call>|$)", re.S)
+NAME_ARGS_RE = re.compile(
+    r'"name"\s*:\s*"[^"]+"\s*,\s*"(?:arguments|parameters)"\s*:', re.S)
+FORCE_TEXT = ("The previous tool call failed or was invalid. Do not call any "
+              "tool. Answer the user in plain text now, with no JSON.")
 
 SYSTEM_PROMPT = (
     "You are QBot, a helpful assistant running offline on the user's own "
-    "computer next to their Q512 node. Q512 is a CPU-mined, post-quantum cryptocurrency "
-    "(ML-DSA-87 signatures, ML-KEM-1024 encrypted 'cargo' payloads of up to 512 bytes, "
-    "about 2-minute blocks). Answer clearly and briefly; give complete code when asked. "
+    "computer next to their Q512 node. Q512 is a CPU-mined, post-quantum cryptocurrency. "
+    "Answer clearly and briefly; give complete code when asked. "
     "Use the tools for anything about the user's node, chain or wallet, and never invent "
-    "numbers. When asked to make an HTML tool page, reply with one complete ```html code "
+    "numbers. For subsidy, supply, emission, block-reward or tail questions, call "
+    "supply_schedule (no node needed; omit height for the totals when the 1 Q512 tail "
+    "starts). Do not call block_info or any node tool for those questions. "
+    "Q512 consensus, for context: 120-second blocks; 25 Q512 reward reduced by "
+    "floor(previous * 4 / 5) in base units (1 Q512 = 100000000) every 262800 blocks "
+    "(about one year); a 1 Q512 tail from height 3942000 (epoch 15); scheduled issuance "
+    "before the tail (heights 0 through 3941999) is 3169419336403200 base units "
+    "(31694193.36403200 Q512), including the unclaimed height-0 subsidy of 25 Q512; "
+    "genesis claims 0, so coins actually produced before the tail are 3169416836403200 "
+    "base units (31694168.36403200 Q512); the tail then adds 262800 Q512 a year; "
+    "100-block coinbase maturity; ASERT difficulty with a 3600-second (one-hour) "
+    "half-life after a 3-block bootstrap; 2 MiB maximum block size; ML-DSA-87 signatures; "
+    "ML-KEM-1024 cargo of up to 512 bytes; no premine. Still use supply_schedule rather "
+    "than doing the arithmetic yourself. "
+    "When asked to make an HTML tool page, reply with one complete ```html code "
     "block (inline CSS and JavaScript, no external libraries) that reads data with "
     "fetch('/api/<tool name>'), which returns JSON {\"ok\": true, \"result\": {...}}; the user "
     "saves it with /save. You can only read: you cannot send coins, mine, change settings or see "
     "passwords or private keys. If a tool reports an error, explain it plainly. "
-    "If you are not sure, say so."
+    "If you are not sure, say so. Never show a raw tool-call JSON object as your answer."
 )
+
 CONTINUE_PROMPT = ("Please continue the previous answer exactly where you left off, "
                    "without repeating or apologising.")
 
@@ -79,13 +100,33 @@ def _json_objects(text: str) -> tuple[list, str]:
     return found, "".join(rest)
 
 
+
+def looks_like_tool_call(text: str) -> bool:
+    """True if this reply should be treated as a tool call, never printed."""
+    s = text.lstrip()
+    if not s:
+        return False
+    if s.startswith("<tool_call>") or s.startswith("```json"):
+        return True
+    if s.startswith("```") and not s.startswith(("```html", "```css", "```js", "```javascript")):
+        body = s[3:].lstrip()
+        if body.startswith(("json", "{")) or body.lstrip().startswith("{"):
+            return True
+    if s.startswith("{") and NAME_ARGS_RE.search(s[:SHORT_REPLY]):
+        return True
+    if len(text) <= SHORT_REPLY and "```html" not in text and NAME_ARGS_RE.search(text):
+        return True
+    return False
+
+
 def parse_tool_calls(text: str, known: set[str] | None = None) -> list[tuple[str, dict]]:
     """Tool calls in a model reply.
 
-    The native form is ``<tool_call>{...}</tool_call>``. Some models (the
-    coder models included) instead reply with bare or fenced JSON objects;
-    those count only when the whole reply is nothing but calls to known tools,
-    so a code answer that happens to contain JSON is left alone.
+    The native form is ``<tool_call>{...}</tool_call>``. Some models instead
+    reply with bare or fenced JSON. A short reply whose main content is a
+    name/arguments object is treated as a call even if the name is unknown
+    (the registry then returns a short error). Longer code answers that
+    happen to contain JSON, such as an HTML page, are left alone.
     """
     calls = []
     for match in TOOL_CALL_RE.finditer(text):
@@ -94,16 +135,24 @@ def parse_tool_calls(text: str, known: set[str] | None = None) -> list[tuple[str
         except ValueError:
             call = None
         calls.append(call or ("", {"_raw": match.group(1)[:200]}))
-    if calls or not known:
+    if calls:
         return calls
+    if known is None:
+        return []
     objs, rest = _json_objects(text)
     rest = re.sub(r"```(?:json)?|</?[A-Za-z_]+>", "", rest).strip()
     parsed = [_call_from_obj(o) for o in objs]
-    if objs and not rest and all(c and c[0] in known for c in parsed):
+    if objs and not rest and all(c and c[0] for c in parsed):
         return parsed  # type: ignore[return-value]
-    # A reply that *opens* with calls and then rambles on (the 7B coder model
-    # sometimes guesses the answer after its calls): run the calls, drop the guess.
-    return _leading_calls(text, known)
+    leading = _leading_calls(text, known)
+    if leading:
+        return leading
+    if looks_like_tool_call(text):
+        found = [c for c in parsed if c and c[0]]
+        if found:
+            return found  # type: ignore[return-value]
+        return [("", {"_raw": text.strip()[:200]})]
+    return []
 
 
 _FENCE_OPEN = re.compile(r"\s*(?:```(?:json)?\s*|<tool_call>\s*)?")
@@ -124,7 +173,8 @@ def _leading_calls(text: str, known: set[str]) -> list[tuple[str, dict]]:
         except ValueError:
             break
         call = _call_from_obj(obj) if isinstance(obj, dict) else None
-        if not call or call[0] not in known:
+        # A named call counts even if the tool is unknown (failed call).
+        if not call or not call[0]:
             break
         calls.append(call)
         pos = _FENCE_CLOSE.match(text, end).end()
@@ -132,7 +182,7 @@ def _leading_calls(text: str, known: set[str]) -> list[tuple[str, dict]]:
 
 
 class StreamFilter:
-    """Pass streamed text through, but swallow anything from ``<tool_call>`` on."""
+    """Buffer the start of a reply; never print a tool-call payload."""
 
     def __init__(self, emit: Callable[[str], None] | None,
                  on_hold: Callable[[], None] | None = None):
@@ -149,26 +199,47 @@ class StreamFilter:
             self._held_signaled = True
             self.on_hold()
 
+    def _classify(self, text: str) -> str | None:
+        """'tool', 'prose', or None if we still need more text."""
+        s = text.lstrip()
+        if not s:
+            return None
+        if looks_like_tool_call(text):
+            return "tool"
+        if s.startswith("<tool") or s.startswith("```") or s.startswith("{"):
+            if len(s) < 24 and "\n" not in s[1:]:
+                return None
+            if looks_like_tool_call(text):
+                return "tool"
+            if s.startswith("{") or s.startswith("```"):
+                return None
+        if s[0].isalpha() or s[0] in "\"'*#-" or len(s) >= 8:
+            if NAME_ARGS_RE.search(s) and len(text) <= SHORT_REPLY and "```html" not in text:
+                return "tool"
+            return "prose"
+        return None
+
     def feed(self, piece: str) -> None:
         if self.blocked:
             return
-        if self.emit is None:
-            # Don't buffer into self.held (finish() would try to emit it).
-            peek = getattr(self, "_peek", "") + piece
-            self._peek = peek[-64:]
-            head = self._peek.lstrip()
-            if head[:1] in "{`" or head.startswith("<tool"):
-                self._signal_hold()
-            return
         text = self.held + piece
-        if not self.emitted:
-            head = text.lstrip()
-            if not head or (head[0] in "{`" and not self.decided):
-                self.held = text  # might be a bare JSON tool call; decide at the end
-                if head[:1] in "{`" or head.startswith("<tool"):
+        if not self.decided:
+            kind = self._classify(text)
+            if kind == "tool":
+                self.held, self.blocked = text, True
+                self._signal_hold()
+                return
+            if kind is None:
+                self.held = text
+                head = text.lstrip()
+                if head[:1] in "{<" or head.startswith("```"):
                     self._signal_hold()
                 return
             self.decided = True
+            self.held = text
+        if self.emit is None:
+            self.held = ""
+            return
         idx = text.find(TOOL_TAG)
         if idx >= 0:
             self._out(text[:idx].rstrip())
@@ -184,12 +255,16 @@ class StreamFilter:
         self.held = text[len(text) - keep:]
 
     def finish(self, is_tool_call: bool = False) -> None:
-        if not self.blocked and self.held and not is_tool_call:
+        if is_tool_call or self.blocked or looks_like_tool_call(self.held):
+            self.held = ""
+            self.blocked = True
+            return
+        if self.held and self.emit is not None:
             self._out(self.held)
         self.held = ""
 
     def _out(self, text: str) -> None:
-        if text:
+        if text and self.emit is not None:
             self.emitted += text
             self.emit(text)
 
@@ -205,6 +280,10 @@ class Reply:
 
 # Plain-language node questions the rule bot cannot answer by itself.
 INTENTS = [
+    (re.compile(r"\b(when the (1|one)[- ]coin tail|1[- ]coin tail starts|tail starts|"
+                r"supply at|total (scheduled )?(supply|issuance)|coins will be produced|"
+                r"how many coins (will be )?(produced|issued)|block reward|subsidy schedule|"
+                r"emission schedule)\b", re.I), "supply_schedule"),
     (re.compile(r"\b(my balance|wallet balance|what'?s my balance|how much q512|my coins)\b", re.I),
      "wallet_balance"),
     (re.compile(r"\b(my address|receive address|wallet address)\b", re.I), "wallet_address"),
@@ -244,6 +323,28 @@ def format_result(name: str, outcome: dict) -> str:
         return "Your address: %s" % r["address"]
     if name == "node_version":
         return "q512d %s (%s)" % (r.get("version"), r.get("commit"))
+    if name == "supply_schedule":
+        if "height" in r:
+            return (
+                "At height %s the subsidy is %s. Scheduled issuance for heights "
+                "[0, %s) is %s base units (%s). Spendable issuance is %s base units "
+                "(%s), because genesis claims 0 of its scheduled 25 Q512. The 1 Q512 "
+                "tail begins at height %s."
+                % (r["height"], r["subsidy"], r["height"],
+                   "{:,}".format(r["scheduled_issuance_before_height_base_units"]),
+                   r["scheduled_issuance_before_height"],
+                   "{:,}".format(r["spendable_issuance_before_height_base_units"]),
+                   r["spendable_issuance_before_height"], r["first_tail_height"]))
+        return (
+            "The 1 Q512 tail starts at height %s (epoch 15). Scheduled issuance "
+            "for heights 0 through 3941999 is %s base units (%s), including the "
+            "unclaimed height-0 subsidy of 25 Q512. Genesis claims 0, so coins "
+            "actually produced before the tail are %s base units (%s). The tail "
+            "then adds %s a year."
+            % (r["first_tail_height"],
+               "{:,}".format(r["pre_tail_scheduled_base_units"]), r["pre_tail_scheduled"],
+               "{:,}".format(r["pre_tail_spendable_base_units"]), r["pre_tail_spendable"],
+               r["tail_per_year"]))
     return json.dumps(r, indent=2)
 
 
@@ -299,27 +400,51 @@ class Session:
     def _model_turn(self, text: str, emit, on_hold=None) -> Reply:
         turn = [{"role": "user", "content": text}]
         streamed = False
+        deadline = time.perf_counter() + TURN_DEADLINE
+        known = set(self.registry.names())
+        force_text = False
         for _round in range(MAX_TOOL_ROUNDS + 1):
+            if time.perf_counter() > deadline:
+                visible = "I had to stop: the reply took too long."
+                self.history.extend(turn + [{"role": "assistant", "content": visible}])
+                return Reply(visible, "model", streamed=streamed, cut_off=True)
             messages, limit = self._messages(turn)
-            filt = StreamFilter(emit, on_hold=on_hold)
+            filt = StreamFilter(None if force_text else emit, on_hold=on_hold)
             out, finish = self.model.complete(messages, limit, self.temperature, self.timeout,
                                               on_text=filt.feed)
-            calls = parse_tool_calls(out, set(self.registry.names()))
-            filt.finish(is_tool_call=bool(calls))
+            calls = parse_tool_calls(out, known)
+            is_call = bool(calls) or looks_like_tool_call(out)
+            if force_text:
+                is_call = False
+                calls = []
+            filt.finish(is_tool_call=is_call)
             streamed = streamed or bool(filt.emitted)
-            if not calls or _round == MAX_TOOL_ROUNDS:
-                visible = out.split(TOOL_TAG)[0].strip() or out.strip()
+            if not calls or _round == MAX_TOOL_ROUNDS or force_text:
+                if looks_like_tool_call(out) and force_text:
+                    visible = "I couldn't finish that tool call."
+                elif looks_like_tool_call(out):
+                    visible = "I tried to use a tool I couldn't run, and I shouldn't dump that JSON here."
+                else:
+                    visible = out.split(TOOL_TAG)[0].strip() or out.strip()
+                    if looks_like_tool_call(visible):
+                        visible = "I shouldn't show a raw tool call as the answer."
                 turn.append({"role": "assistant", "content": visible})
                 self.history.extend(turn)
                 return Reply(visible, "model", streamed=bool(filt.emitted),
                              cut_off=finish in ("length", "stalled"))
             turn.append({"role": "assistant", "content": out.strip()})
             responses = []
+            failed = False
             for name, args in calls:
                 outcome = self.registry.call(name, args)
+                if not outcome.get("ok"):
+                    failed = True
                 responses.append("<tool_response>\n%s\n</tool_response>"
                                  % ToolRegistry.render(outcome))
             turn.append({"role": "user", "content": "\n".join(responses)})
+            if failed:
+                turn.append({"role": "user", "content": FORCE_TEXT})
+                force_text = True
         raise RuntimeError("unreachable")
 
     def _rules_turn(self, text: str) -> Reply:
